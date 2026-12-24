@@ -31,6 +31,7 @@ export async function Portal({
           <Link href="/dealer">Vendors</Link>
           <Link href="/dealer/catalog">Catalog</Link>
           <Link href="/dealer/orders">Orders</Link>
+          <Link href="/dealer/bills">Bills</Link>
           <Link href="/dealer/inventory">My inventory</Link>
         </nav>
       )}

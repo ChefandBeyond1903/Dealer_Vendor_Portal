@@ -34,6 +34,8 @@ model Company {
   dealerOrders  PurchaseOrder[] @relation("dealerOrders")
   vendorOrders  PurchaseOrder[] @relation("vendorOrders")
   salesOrders   SalesOrder[]
+  billsToPay    Bill[]          @relation("billsToPay")
+  billsIssued   Bill[]          @relation("billsIssued")
 }
 
 enum ConnectionStatus {
@@ -58,6 +60,8 @@ model Connection {
   group       BuyingGroup?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
   // Set only when the dealer has their own discount; it beats the group's.
   discountBps Int?
+  // Days to pay after shipment. Null means the default, Net 30.
+  termsDays   Int?
 
   @@unique([vendorId, dealerId])
   @@index([dealerId])
@@ -249,6 +253,11 @@ model PurchaseOrder {
   cancelledBy   String?
   lines         PurchaseOrderLine[]
   salesOrder    SalesOrder?
+  carrier        String?
+  trackingNumber String?
+  // Set once, when the dealer takes the items into their inventory.
+  receivedAt     DateTime?
+  bill           Bill?
 
   @@unique([dealerId, number])
 }
@@ -278,6 +287,33 @@ model SalesOrder {
   createdAt       DateTime      @default(now())
 
   @@unique([vendorId, number])
+}
+
+enum BillStatus {
+  OPEN
+  PAID
+}
+
+// What the dealer owes for one shipped order.
+model Bill {
+  id               String        @id @default(cuid())
+  dealerId         String
+  dealer           Company       @relation("billsToPay", fields: [dealerId], references: [id], onDelete: Cascade)
+  vendorId         String
+  vendor           Company       @relation("billsIssued", fields: [vendorId], references: [id], onDelete: Cascade)
+  // Unique, so an order can never be billed twice.
+  purchaseOrderId  String        @unique
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  salesOrderNumber Int
+  amountCents      Int
+  termsDays        Int
+  // A calendar day, YYYY-MM-DD.
+  dueDate          String
+  status           BillStatus    @default(OPEN)
+  createdAt        DateTime      @default(now())
+  paidAt           DateTime?
+
+  @@index([dealerId, status, dueDate])
 }
 
 model User {

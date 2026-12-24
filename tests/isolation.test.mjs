@@ -475,10 +475,12 @@ try {
   check((await get(draftPath, south.cookie)).status === 404 || !(await (await get(draftPath, south.cookie)).text()).includes("SV-200"), true, "another dealer can't see the order");
   check((await get(soPath, rival.cookie)).status === 404 || !(await (await get(soPath, rival.cookie)).text()).includes("North Dealer"), true, "another vendor can't see the sales order");
   const soHtml = await (await get(soPath, vendor.cookie)).text();
+  const formsIn = (html) => [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]);
+  const shipForm = (html) => formsIn(html).find((x) => x.includes('name="trackingNumber"'));
   const actionForm = (intent) => [...soHtml.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((x) => x.includes(`value="${intent}"`));
   await post("/vendor", rival.cookie, actionForm("cancel"), {});
   await post("/dealer", south.cookie, actionForm("cancel"), {});
-  await post("/dealer", north.cookie, actionForm("ship"), {});
+  await post("/dealer", north.cookie, shipForm(soHtml), { carrier: "X", trackingNumber: "1" });
   check([await status(draft.id), await left()], ["SENT", [2, 2]], "others can't cancel it, and a dealer can't mark it shipped");
 
   const unused = await orderForm(south);
@@ -498,13 +500,13 @@ try {
   const cancelForm = [...(await (await get(cancelPath, north.cookie)).text()).matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((x) => x.includes('value="cancel"'));
   await Promise.all([1, 2].map(() => post(cancelPath, north.cookie, cancelForm, {})));
   check([await status(draft.id), await left()], ["CANCELLED", [4, 3]], "cancelling returns the stock exactly once");
-  await post(soPath, vendor.cookie, actionForm("ship"), {});
+  await post(soPath, vendor.cookie, shipForm(soHtml), { carrier: "UPS", trackingNumber: "1Z1" });
   check(await status(draft.id), "CANCELLED", "a cancelled order can't be shipped");
 
   const second = await db.salesOrder.findFirst({ where: { purchaseOrderId: twice.id } });
   const secondPath = `/vendor/orders/${second.id}`;
   const secondForms = [...(await (await get(secondPath, vendor.cookie)).text()).matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]);
-  await post(secondPath, vendor.cookie, secondForms.find((x) => x.includes('value="ship"')), {});
+  await post(secondPath, vendor.cookie, secondForms.find((x) => x.includes('name="trackingNumber"')), { carrier: "UPS", trackingNumber: "1Z2" });
   await post(secondPath, vendor.cookie, secondForms.find((x) => x.includes('value="cancel"')), {});
   check([await status(twice.id), await left()], ["SHIPPED", [4, 3]], "a shipped order can't be cancelled and keeps its stock");
 
@@ -513,6 +515,84 @@ try {
   const third = await db.salesOrder.findFirst({ where: { purchaseOrderId: winner.id } });
   await press(`/vendor/orders/${third.id}`, vendor.cookie, ['value="cancel"']);
   check([await status(winner.id), await left()], ["CANCELLED", [9, 3]], "the vendor can cancel too, and the stock comes back");
+
+  // ---- Shipping, bills and receiving ----
+  await db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: south.id }, data: { status: "APPROVED" } });
+  const today = (plus) => {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
+    return new Date(Date.parse(day) + plus * 86_400_000).toISOString().slice(0, 10);
+  };
+  const billsFor = (poId) => db.bill.findMany({ where: { purchaseOrderId: poId } });
+  await assign(await link(north), "", "50");
+  await press("/vendor/pricing", vendor.cookie, [`value="${(await link(north)).id}"`], { groupId: "", discount: "50", terms: "15" });
+  await press("/vendor/pricing", vendor.cookie, [`value="${(await link(south)).id}"`], { groupId: "", discount: "", terms: "999" });
+  check([(await link(north)).termsDays, (await link(south)).termsDays], [15, null], "vendor sets a dealer's payment terms; unknown terms are refused");
+
+  const sendNew = async (who, quantities, total) => {
+    const f = await orderForm(who);
+    await submitOrder(who, f, "send", quantities, total);
+    const so = await db.salesOrder.findUnique({ where: { purchaseOrderId: f.id } });
+    const path = `/vendor/orders/${so.id}`;
+    return { id: f.id, path, so, form: shipForm(await (await get(path, vendor.cookie)).text()) };
+  };
+  const ship = (o, extra, who = vendor) => post(o.path, who.cookie, o.form, { carrier: "FedEx", trackingNumber: "TRACK-77", ...extra });
+
+  const order = await sendNew(north, [2, 1], 89900 + 10750 + 1500);
+  await ship(order, { trackingNumber: " " });
+  check([await status(order.id), (await billsFor(order.id)).length], ["SENT", 0], "shipping needs a tracking number");
+  await ship(order, {}, rival);
+  check(await status(order.id), "SENT", "another vendor can't ship it");
+  await Promise.all([1, 2, 3].map(() => ship(order)));
+  const [bill, ...extra] = await billsFor(order.id);
+  const shipped = await db.purchaseOrder.findUnique({ where: { id: order.id } });
+  check([shipped.status, shipped.carrier, shipped.trackingNumber], ["SHIPPED", "FedEx", "TRACK-77"], "Save and Ship records carrier and tracking");
+  check(
+    [extra.length, bill.status, bill.amountCents, bill.termsDays, bill.dueDate, bill.dealerId === north.id],
+    [0, "OPEN", 102150, 15, today(15), true],
+    "exactly one open bill, due by the dealer's terms",
+  );
+
+  const cancelled = await sendNew(south, [1, 0], 89900 + 1500);
+  await press(cancelled.path, vendor.cookie, ['value="cancel"']);
+  await ship(cancelled);
+  check([await status(cancelled.id), (await billsFor(cancelled.id)).length], ["CANCELLED", 0], "a cancelled order is never billed");
+
+  await db.shippingRule.delete({ where: { vendorId: vendor.id } });
+  const unpriced = await sendNew(south, [1, 0], 89900);
+  await ship(unpriced);
+  check([await status(unpriced.id), (await billsFor(unpriced.id)).length], ["SENT", 0], "an order without a freight price needs one before shipping");
+  await ship(unpriced, { freight: "62.50" });
+  const [southBill] = await billsFor(unpriced.id);
+  check([southBill.amountCents, southBill.termsDays, southBill.dueDate], [96150, 30, today(30)], "freight is billed, and terms default to Net 30");
+
+  const northBills = await text("/dealer/bills", north);
+  check([northBills.includes("$1,021.50"), northBills.includes("Open"), northBills.includes("$961.50")], [true, true, false], "a dealer sees only their own bills");
+  check((await get("/dealer/bills", vendor.cookie)).headers.get("location"), "/vendor", "a vendor can't open the Bills page");
+
+  // Receiving.
+  await db.dealerItem.create({ data: { dealerId: north.id, modelNumber: "sv-200", modelKey: "sv-200", description: "My fryer", quantity: 4 } });
+  const stockOfMine = async (who) =>
+    (await db.dealerItem.findMany({ where: { dealerId: who.id }, orderBy: { modelKey: "asc" } })).map((i) => [i.modelKey, i.quantity, i.costCents, i.description]);
+  const poPath = `/dealer/orders/${order.id}`;
+  const intakeForm = formsIn(await (await get(poPath, north.cookie)).text()).find((x) => x.includes(`value="${order.id}"`));
+  await post("/dealer", south.cookie, intakeForm, {});
+  check([await stockOfMine(south), (await stockOfMine(north)).length], [[], 1], "another dealer can't receive the order");
+  await Promise.all([1, 2].map(() => post(poPath, north.cookie, intakeForm, {})));
+  check(
+    await stockOfMine(north),
+    [["sv-200", 6, 44950, "My fryer"], ["sv-300", 1, 10750, "Sample Work Table"]],
+    "receiving adds the items to the dealer's inventory exactly once",
+  );
+
+  // Paying.
+  const billForm = formsIn(await (await get("/dealer/bills", north.cookie)).text()).find((x) => x.includes(`value="${bill.id}"`));
+  await post("/dealer", south.cookie, billForm, {});
+  await post("/vendor", vendor.cookie, billForm, {});
+  check((await billsFor(order.id))[0].status, "OPEN", "nobody else can mark the bill paid");
+  await post("/dealer/bills", north.cookie, billForm, {});
+  const paid = (await billsFor(order.id))[0];
+  await post("/dealer/bills", north.cookie, billForm, {});
+  check([paid.status, !!paid.paidAt, (await billsFor(order.id))[0].paidAt.getTime() === paid.paidAt.getTime()], ["PAID", true, true], "the dealer marks a bill paid, once");
 
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");

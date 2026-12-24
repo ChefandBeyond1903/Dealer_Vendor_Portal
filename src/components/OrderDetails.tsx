@@ -20,6 +20,9 @@ type Order = {
   cancelledAt: Date | null;
   cancelledBy: string | null;
   warehouse: { name: string };
+  carrier: string | null;
+  trackingNumber: string | null;
+  receivedAt: Date | null;
   lines: { id: string; modelNumber: string; description: string; quantity: number; unitCostCents: number }[];
 };
 
@@ -34,6 +37,12 @@ export function OrderDetails({ order: o }: { order: Order }) {
         {o.shippedAt && ` · Shipped ${when.format(o.shippedAt)}`}
         {o.cancelledAt && ` · Cancelled by ${o.cancelledBy} ${when.format(o.cancelledAt)}`}
       </p>
+      {o.trackingNumber && (
+        <p className="break-words">
+          {o.carrier} · Tracking {o.trackingNumber}
+        </p>
+      )}
+      {o.receivedAt && <p className="text-green-700">Received into dealer inventory {when.format(o.receivedAt)}</p>}
       <ul className="divide-y divide-zinc-100">
         {o.lines.map((l) => (
           <li key={l.id} className="flex flex-wrap gap-2 py-2">

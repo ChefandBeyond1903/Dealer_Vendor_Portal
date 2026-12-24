@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { deleteGroup, saveDealerPricing, saveGroup, type PricingState } from "@/app/pricing";
 import { formatPercent } from "@/lib/pricing";
+import { DEFAULT_TERMS_DAYS, TERMS_DAYS, termsLabel } from "@/lib/terms";
 
 const input = "mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm";
 const primary = "rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
@@ -53,11 +54,13 @@ export function DealerPricingForm({
   connectionId,
   groupId,
   discountBps,
+  termsDays,
   groups,
 }: {
   connectionId: string;
   groupId: string | null;
   discountBps: number | null;
+  termsDays: number | null;
   groups: Group[];
 }) {
   const [state, action, pending] = useActionState<PricingState, FormData>(saveDealerPricing, {});
@@ -65,7 +68,7 @@ export function DealerPricingForm({
     <form action={action} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="connectionId" value={connectionId} />
       {/* Remounts when the saved values change, so the fields show the new ones. */}
-      <div key={`${groupId}/${discountBps}`} className="contents">
+      <div key={`${groupId}/${discountBps}/${termsDays}`} className="contents">
         <label className="min-w-40 flex-1 text-sm">
           Buying group
           <select name="groupId" defaultValue={groupId ?? ""} className={input}>
@@ -80,6 +83,16 @@ export function DealerPricingForm({
         <label className="w-40 text-sm">
           Own % off list
           <input name="discount" inputMode="decimal" placeholder="Use group" defaultValue={discountBps == null ? "" : discountBps / 100} className={input} />
+        </label>
+        <label className="w-40 text-sm">
+          Payment terms
+          <select name="terms" defaultValue={termsDays ?? DEFAULT_TERMS_DAYS} className={input}>
+            {TERMS_DAYS.map((d) => (
+              <option key={d} value={d}>
+                {termsLabel(d)}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
       <button disabled={pending} className={primary}>

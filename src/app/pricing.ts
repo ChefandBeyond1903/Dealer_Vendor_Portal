@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
 import { BPS } from "@/lib/pricing";
+import { TERMS_DAYS } from "@/lib/terms";
 
 /* Vendor pricing changes. Every query is limited to the signed-in vendor. */
 
@@ -52,7 +53,7 @@ export async function deleteGroup(form: FormData): Promise<void> {
   revalidatePath("/vendor/pricing");
 }
 
-/** Puts an approved dealer in a group and/or gives them their own discount. */
+/** Sets an approved dealer's group, own discount and payment terms. */
 export async function saveDealerPricing(_: PricingState, form: FormData): Promise<PricingState> {
   const viewer = await requireCompanyType("VENDOR");
   const vendorId = viewer.company.id;
@@ -64,9 +65,12 @@ export async function saveDealerPricing(_: PricingState, form: FormData): Promis
   if (groupId && !(await db.buyingGroup.findFirst({ where: { id: groupId, vendorId }, select: { id: true } }))) {
     return { error: "That group no longer exists." };
   }
+  const terms = String(form.get("terms") ?? "");
+  if (terms && !TERMS_DAYS.includes(Number(terms))) return { error: "Choose payment terms from the list." };
+
   const { count } = await db.connection.updateMany({
     where: { id: String(form.get("connectionId") ?? ""), vendorId, status: "APPROVED" },
-    data: { groupId, discountBps: parsed ? parsed.data : null },
+    data: { groupId, discountBps: parsed ? parsed.data : null, ...(terms && { termsDays: Number(terms) }) },
   });
   revalidatePath("/vendor/pricing");
   return count ? { done: "Saved." } : { error: "That dealer is no longer approved." };

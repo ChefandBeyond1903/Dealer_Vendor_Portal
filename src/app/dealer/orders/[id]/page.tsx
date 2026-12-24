@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DeleteDraftButton, OrderAction } from "@/components/OrderActions";
+import { CancelOrderButton, DeleteDraftButton, ReceiveButton } from "@/components/OrderActions";
 import { OrderBuilder } from "@/components/OrderBuilder";
 import { OrderDetails } from "@/components/OrderDetails";
 import { Portal } from "@/components/Portal";
@@ -50,7 +50,8 @@ export default async function OrderPage({
           <OrderDetails order={order} />
         )}
         {order.status === "DRAFT" && <DeleteDraftButton orderId={order.id} />}
-        {order.status === "SENT" && <OrderAction orderId={order.id} intent="cancel" />}
+        {order.status === "SENT" && <CancelOrderButton orderId={order.id} />}
+        {order.status === "SHIPPED" && !order.receivedAt && <ReceiveButton orderId={order.id} />}
       </section>
     </Portal>
   );

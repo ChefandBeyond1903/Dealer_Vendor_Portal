@@ -32,8 +32,8 @@ export default async function PricingPage() {
         </ul>
       </section>
       <section className={card}>
-        <h2 className="mb-1 font-semibold">Dealers</h2>
-        <p className="text-sm text-zinc-500">A dealer&apos;s own discount replaces the group discount. Leave it blank to use the group&apos;s.</p>
+        <h2 className="mb-1 font-semibold">Dealers: discounts and payment terms</h2>
+        <p className="text-sm text-zinc-500">A dealer&apos;s own discount replaces the group discount. Leave it blank to use the group&apos;s. Payment terms set the due date on bills for orders you ship.</p>
         {dealers.length === 0 && <p className="mt-2 text-sm text-zinc-500">No approved dealers yet.</p>}
         <ul className="divide-y divide-zinc-100">
           {dealers.map((d) => (
@@ -46,7 +46,7 @@ export default async function PricingPage() {
                   {d.discountBps != null ? " (own discount)" : d.groupId ? " (group)" : ""}
                 </span>
               </p>
-              <DealerPricingForm connectionId={d.id} groupId={d.groupId} discountBps={d.discountBps} groups={choices} />
+              <DealerPricingForm connectionId={d.id} groupId={d.groupId} discountBps={d.discountBps} termsDays={d.termsDays} groups={choices} />
             </li>
           ))}
         </ul>

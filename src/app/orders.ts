@@ -7,6 +7,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getViewer, requireCompanyType } from "@/lib/dal";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
+import { businessDay, DEFAULT_TERMS_DAYS } from "@/lib/terms";
+import { optionalMoney } from "@/lib/productInput";
 import { estimateShipping } from "@/lib/shipping";
 
 export type OrderState = { error?: string };
@@ -167,8 +169,8 @@ export async function deleteDraft(form: FormData): Promise<void> {
 }
 
 /**
- * "ship" (vendor) or "cancel" (either side) a sent order. Only an order still
- * waiting to ship can change, so stock is returned once at most.
+ * Cancels a sent order, by either side. Only an order still waiting to ship can
+ * change, so stock is returned once at most.
  */
 export async function changeOrder(_: OrderState, form: FormData): Promise<OrderState> {
   const viewer = await getViewer();
@@ -176,19 +178,14 @@ export async function changeOrder(_: OrderState, form: FormData): Promise<OrderS
   const id = String(form.get("orderId") ?? "");
   const isVendor = viewer.company.type === "VENDOR";
   const mine = isVendor ? { id, vendorId: viewer.company.id } : { id, dealerId: viewer.company.id };
-  const intent = form.get("intent");
-  if (intent !== "cancel" && !(intent === "ship" && isVendor)) return { error: "Not allowed." };
+  if (form.get("intent") !== "cancel") return { error: "Not allowed." };
 
   const done = await db.$transaction(async (tx) => {
     const { count } = await tx.purchaseOrder.updateMany({
       where: { ...mine, status: "SENT" },
-      data:
-        intent === "ship"
-          ? { status: "SHIPPED", shippedAt: new Date() }
-          : { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: viewer.company.name },
+      data: { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: viewer.company.name },
     });
     if (!count) return false;
-    if (intent === "ship") return true;
 
     const order = await tx.purchaseOrder.findUniqueOrThrow({
       where: { id },
@@ -226,4 +223,112 @@ export async function changeOrder(_: OrderState, form: FormData): Promise<OrderS
   revalidatePath("/dealer/orders", "layout");
   revalidatePath("/vendor", "layout");
   return done ? {} : { error: "This order has already shipped or been cancelled." };
+}
+
+const shipSchema = z.object({
+  orderId: z.string().min(1),
+  carrier: z.string().trim().min(1, "Enter the carrier.").max(80),
+  trackingNumber: z.string().trim().min(1, "Enter the tracking number.").max(100),
+});
+
+/**
+ * "Save and Ship": marks the order shipped and creates the dealer's bill, both or
+ * neither. Only a SENT order can move, so there is one bill per order.
+ */
+export async function shipOrder(_: OrderState, form: FormData): Promise<OrderState> {
+  const viewer = await requireCompanyType("VENDOR");
+  const vendorId = viewer.company.id;
+  const parsed = shipSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { orderId: id, carrier, trackingNumber } = parsed.data;
+  const freight = optionalMoney("Freight").safeParse(String(form.get("freight") ?? ""));
+  if (!freight.success) return { error: freight.error.issues[0].message };
+
+  try {
+    await db.$transaction(async (tx) => {
+      const order = await tx.purchaseOrder.findFirst({ where: { id, vendorId }, include: { salesOrder: true } });
+      if (!order?.salesOrder) throw new Refused("Order not found.");
+      // An order sent without a freight price needs one before it can be billed.
+      const freightCents = order.freightCents ?? freight.data;
+      if (freightCents === null) throw new Refused("Enter the freight charge (0 if free).");
+
+      const claimed = await tx.purchaseOrder.updateMany({
+        where: { id, vendorId, status: "SENT" },
+        data: { status: "SHIPPED", shippedAt: new Date(), carrier, trackingNumber, freightCents },
+      });
+      if (!claimed.count) throw new Refused("This order has already shipped or been cancelled.");
+
+      const link = await tx.connection.findUnique({
+        where: { vendorId_dealerId: { vendorId, dealerId: order.dealerId } },
+        select: { termsDays: true },
+      });
+      const termsDays = link?.termsDays ?? DEFAULT_TERMS_DAYS;
+      await tx.bill.create({
+        data: {
+          vendorId,
+          dealerId: order.dealerId,
+          purchaseOrderId: id,
+          salesOrderNumber: order.salesOrder.number,
+          amountCents: order.subtotalCents + freightCents,
+          termsDays,
+          dueDate: businessDay(termsDays),
+        },
+      });
+    });
+  } catch (err) {
+    if (!(err instanceof Refused)) throw err;
+    revalidatePath("/vendor", "layout");
+    return { error: err.message };
+  }
+  revalidatePath("/vendor", "layout");
+  revalidatePath("/dealer", "layout");
+  return {};
+}
+
+/** Adds a shipped order's items to the dealer's own inventory, once. */
+export async function receiveOrder(_: OrderState, form: FormData): Promise<OrderState> {
+  const viewer = await requireCompanyType("DEALER");
+  const dealerId = viewer.company.id;
+  const id = String(form.get("orderId") ?? "");
+
+  const done = await db.$transaction(async (tx) => {
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: { id, dealerId, status: "SHIPPED", receivedAt: null },
+      data: { receivedAt: new Date() },
+    });
+    if (!claimed.count) return false;
+    for (const line of await tx.purchaseOrderLine.findMany({ where: { orderId: id } })) {
+      const key = { dealerId, modelKey: line.modelNumber.toLowerCase() };
+      const item = await tx.dealerItem.findUnique({ where: { dealerId_modelKey: key } });
+      if (item) {
+        // Keeps the dealer's own description and cost.
+        await tx.dealerItem.update({
+          where: { id: item.id },
+          data: { quantity: { increment: line.quantity }, costCents: item.costCents ?? line.unitCostCents },
+        });
+      } else {
+        await tx.dealerItem.create({
+          data: {
+            ...key,
+            modelNumber: line.modelNumber,
+            description: line.description,
+            quantity: line.quantity,
+            costCents: line.unitCostCents,
+          },
+        });
+      }
+    }
+    return true;
+  });
+  revalidatePath("/dealer", "layout");
+  return done ? {} : { error: "This order can't be received, or already has been." };
+}
+
+export async function payBill(form: FormData): Promise<void> {
+  const viewer = await requireCompanyType("DEALER");
+  await db.bill.updateMany({
+    where: { id: String(form.get("billId") ?? ""), dealerId: viewer.company.id, status: "OPEN" },
+    data: { status: "PAID", paidAt: new Date() },
+  });
+  revalidatePath("/dealer", "layout");
 }

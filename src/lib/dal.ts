@@ -199,6 +199,18 @@ const orderInclude = {
   salesOrder: { select: { number: true } },
 } as const;
 
+/** Dealer side: the viewer's bills, unpaid first, soonest due first. */
+export function listBills(viewer: Viewer) {
+  return db.bill.findMany({
+    where: { dealerId: viewer.company.id },
+    include: {
+      vendor: { select: { name: true } },
+      purchaseOrder: { select: { id: true, number: true } },
+    },
+    orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "asc" }],
+  });
+}
+
 export function listPurchaseOrders(viewer: Viewer) {
   return db.purchaseOrder.findMany({
     where: { dealerId: viewer.company.id },
@@ -351,6 +363,7 @@ export function listDealerPricing(viewer: Viewer) {
       id: true,
       groupId: true,
       discountBps: true,
+      termsDays: true,
       group: { select: { discountBps: true } },
       dealer: { select: { name: true } },
     },

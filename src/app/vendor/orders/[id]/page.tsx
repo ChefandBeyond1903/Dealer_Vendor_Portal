@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { OrderAction } from "@/components/OrderActions";
+import { CancelOrderButton, ShipForm } from "@/components/OrderActions";
 import { OrderDetails } from "@/components/OrderDetails";
 import { Portal } from "@/components/Portal";
 import { getSalesOrder, requireCompanyType } from "@/lib/dal";
@@ -21,10 +21,10 @@ export default async function SalesOrderPage({ params }: { params: Promise<{ id:
         </h2>
         <OrderDetails order={po} />
         {po.status === "SENT" && (
-          <div className="flex flex-wrap gap-2">
-            <OrderAction orderId={po.id} intent="ship" />
-            <OrderAction orderId={po.id} intent="cancel" />
-          </div>
+          <>
+            <ShipForm orderId={po.id} needsFreight={po.freightCents === null} />
+            <CancelOrderButton orderId={po.id} />
+          </>
         )}
       </section>
     </Portal>

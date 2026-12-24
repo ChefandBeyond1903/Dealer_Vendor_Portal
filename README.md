@@ -75,6 +75,14 @@ Either side can cancel until the vendor marks it shipped, which returns the stoc
 Overselling and double sends are stopped by conditional updates and unique keys,
 not by timing. On Postgres, re-run the tests: SQLite queues transactions.
 
+## Shipping, bills and receiving
+
+The vendor's "Save and Ship" (carrier and tracking number) marks the order shipped
+and creates the dealer's bill in one transaction. The due date is the ship date
+(America/Chicago) plus the dealer's payment terms, set on /vendor/pricing (Net 30
+if unset). Dealers receive shipped items into their inventory once, and mark
+bills paid on /dealer/bills.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

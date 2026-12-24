@@ -1,7 +1,11 @@
 import type { StockChange } from "@prisma/client";
 
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Chicago" });
-const LABEL = { UPDATE: "Updated", RECEIVE: "Received", PRODUCT_DELETED: "Product deleted" } as const;
+const LABEL = {
+  UPDATE: "Updated", RECEIVE: "Received", PRODUCT_DELETED: "Product deleted",
+  ORDER: "Ordered",
+  ORDER_CANCELLED: "Order cancelled",
+} as const;
 
 export function StockHistory({ changes }: { changes: StockChange[] }) {
   if (!changes.length) return <p className="text-sm text-zinc-500">No stock changes yet.</p>;

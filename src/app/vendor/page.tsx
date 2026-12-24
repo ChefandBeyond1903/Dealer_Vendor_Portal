@@ -53,6 +53,9 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
       <section className={card}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold">Your products</h2>
+          <Link href="/vendor/orders" className={button}>
+            Orders
+          </Link>
           <Link href="/vendor/pricing" className={button}>
             Dealer pricing
           </Link>

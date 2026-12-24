@@ -63,15 +63,19 @@ export async function saveProduct(_: ProductState, form: FormData): Promise<Prod
   redirect("/vendor");
 }
 
-export async function deleteProduct(form: FormData): Promise<void> {
+export async function deleteProduct(_: ProductState, form: FormData): Promise<ProductState> {
   const viewer = await requireCompanyType("VENDOR");
   const id = String(form.get("productId") ?? "");
-  await db.$transaction(async (tx) => {
+  const error = await db.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
       where: { id, vendorId: viewer.company.id },
       include: { stock: { include: { warehouse: { select: { name: true } } } } },
     });
     if (!product) return;
+    // Its stock has to stay returnable while an order could still be cancelled.
+    if (await tx.purchaseOrderLine.findFirst({ where: { productId: product.id, order: { status: "SENT" } } })) {
+      return "It's on an open order. Ship or cancel that first, or make the product inactive.";
+    }
     // Deleting throws stock away, so that goes in the history too.
     for (const s of product.stock) {
       if (!s.available && !s.onOrder) continue;
@@ -95,6 +99,7 @@ export async function deleteProduct(form: FormData): Promise<void> {
     await tx.product.delete({ where: { id: product.id } });
   });
   revalidatePath("/vendor");
+  return error ? { error } : {};
 }
 
 export type ImportState = { errors?: string[]; done?: string };

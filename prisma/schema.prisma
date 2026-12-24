@@ -31,6 +31,9 @@ model Company {
   shippingRule  ShippingRule?
   // As a dealer: its own inventory. No vendor can read it.
   dealerItems   DealerItem[]
+  dealerOrders  PurchaseOrder[] @relation("dealerOrders")
+  vendorOrders  PurchaseOrder[] @relation("vendorOrders")
+  salesOrders   SalesOrder[]
 }
 
 enum ConnectionStatus {
@@ -82,6 +85,7 @@ model Product {
   specSheet      SpecSheet?
   stock          Stock[]
   stockChanges   StockChange[]
+  orderLines     PurchaseOrderLine[]
 
   @@unique([vendorId, modelKey])
 }
@@ -104,6 +108,7 @@ model Warehouse {
   createdAt    DateTime      @default(now())
   stock        Stock[]
   stockChanges StockChange[]
+  orders       PurchaseOrder[]
 
   @@unique([vendorId, nameKey])
 }
@@ -127,6 +132,8 @@ enum StockChangeType {
   UPDATE
   RECEIVE
   PRODUCT_DELETED
+  ORDER
+  ORDER_CANCELLED
 }
 
 // The history. Rows are only ever added, never edited or removed by the app.
@@ -208,6 +215,69 @@ model DealerItem {
   updatedAt   DateTime @updatedAt
 
   @@unique([dealerId, modelKey])
+}
+
+enum OrderStatus {
+  DRAFT
+  SENT // stock has been taken; not shipped yet
+  SHIPPED
+  CANCELLED
+}
+
+// The dealer's order. Its lines can't change once it leaves DRAFT.
+model PurchaseOrder {
+  // Chosen when the order form is opened, so sending the same form twice can't
+  // make two orders.
+  id            String              @id @default(uuid())
+  number        Int
+  dealerId      String
+  dealer        Company             @relation("dealerOrders", fields: [dealerId], references: [id], onDelete: Cascade)
+  vendorId      String
+  vendor        Company             @relation("vendorOrders", fields: [vendorId], references: [id], onDelete: Cascade)
+  warehouseId   String
+  warehouse     Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  status        OrderStatus         @default(DRAFT)
+  note          String              @default("")
+  subtotalCents Int
+  // Null when the vendor has no rate for the order.
+  freightCents  Int?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  sentAt        DateTime?
+  shippedAt     DateTime?
+  cancelledAt   DateTime?
+  cancelledBy   String?
+  lines         PurchaseOrderLine[]
+  salesOrder    SalesOrder?
+
+  @@unique([dealerId, number])
+}
+
+model PurchaseOrderLine {
+  id            String        @id @default(cuid())
+  orderId       String
+  order         PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String?
+  product       Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  modelNumber   String
+  description   String
+  quantity      Int
+  unitCostCents Int
+
+  @@unique([orderId, productId])
+}
+
+// The vendor's side of a sent order. Created once, at send.
+model SalesOrder {
+  id              String        @id @default(cuid())
+  number          Int
+  vendorId        String
+  vendor          Company       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  purchaseOrderId String        @unique
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+
+  @@unique([vendorId, number])
 }
 
 model User {

@@ -390,6 +390,130 @@ try {
   await press("/dealer/inventory", north.cookie, ['name="itemId"', `value="${mine[0].id}"`]);
   check(await db.dealerItem.count({ where: { dealerId: north.id } }), 0, "dealer deletes from their inventory");
 
+  // ---- Purchase orders ----
+  // North pays 50% of list here: SV-200 costs 449.50, SV-300 107.50. South pays list.
+  await db.connection.updateMany({ where: { vendorId: vendor.id }, data: { status: "APPROVED", discountBps: null } });
+  await db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: north.id }, data: { discountBps: 5000 } });
+  await db.shippingRule.create({
+    data: { vendorId: vendor.id, basis: "AMOUNT", freeFrom: 500000, rates: { create: [{ minimum: 0, costCents: 1500 }] } },
+  });
+  const productId = async (modelKey) => (await find(modelKey)).id;
+  const fryer = await productId("sv-200");
+  const table = await productId("sv-300");
+  for (const [pid, available] of [[fryer, 10], [table, 3]]) {
+    await db.stock.create({ data: { productId: pid, warehouseId: nash.id, available } });
+  }
+  const left = async () =>
+    Promise.all([fryer, table].map(async (pid) =>
+      (await db.stock.findUnique({ where: { productId_warehouseId: { productId: pid, warehouseId: nash.id } } })).available));
+  const sales = () => db.salesOrder.count({ where: { vendorId: vendor.id } });
+  const newPath = `/dealer/orders/new?vendor=${vendor.id}&warehouse=${nash.id}`;
+  const orderForm = async (who, path = newPath) => {
+    const html = await (await get(path, who.cookie)).text();
+    const form = [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes('name="expectedTotal"'));
+    return { form, path, id: form.match(/name="id" value="([^"]+)"/)[1] };
+  };
+  /** quantities: [fryers, tables]. total is what the dealer's screen showed. */
+  const submitOrder = (who, f, intent, [fryers, tables], total = 0) =>
+    post(f.path, who.cookie, f.form, {
+      warehouseId: nash.id, note: "", intent, expectedTotal: String(total),
+      ["qty_" + fryer]: String(fryers), ["qty_" + table]: String(tables),
+    });
+  const status = async (id) => (await db.purchaseOrder.findUnique({ where: { id } }))?.status;
+
+  const opened = await (await get(newPath, north.cookie)).text();
+  check(["$449.50", "$107.50", "available"].filter((s) => !opened.includes(s)), [], "order form shows stock and the dealer's own cost");
+
+  const draft = await orderForm(north);
+  await submitOrder(north, draft, "save", [20, 1]);
+  check([await status(draft.id), await left(), await sales()], ["DRAFT", [10, 3], 0], "Save keeps a draft: no stock taken, no sales order");
+  const draftLine = await db.purchaseOrderLine.findFirst({ where: { orderId: draft.id, productId: fryer } });
+  check([draftLine.quantity, draftLine.unitCostCents], [20, 44950], "a draft stores quantities at the server's price");
+  check((await (await get("/vendor/orders", vendor.cookie)).text()).includes("North Dealer"), false, "the vendor can't see drafts");
+
+  const draftPath = `/dealer/orders/${draft.id}`;
+  let f = await orderForm(north, draftPath);
+  // 2 fryers + 4 tables: the fryers are in stock, the tables are not.
+  let res = await submitOrder(north, f, "send", [2, 4], 89900 + 43000 + 1500);
+  check(
+    [(await res.text()).includes("Only 3 of SV-300 available"), await status(draft.id), await left(), await sales()],
+    [true, "DRAFT", [10, 3], 0],
+    "one short line refuses the whole order: nothing is taken",
+  );
+  res = await submitOrder(north, f, "send", [2, 1], 1);
+  check([(await res.text()).includes("changed since you opened"), await left()], [true, [10, 3]], "a stale total is refused");
+
+  const total = 89900 + 10750 + 1500;
+  res = await submitOrder(north, f, "send", [2, 1], total);
+  check(res.headers.get("location"), `${draftPath}?done=sent`, "Save and Send sends the draft");
+  check([await status(draft.id), await left(), await sales()], ["SENT", [8, 2], 1], "sending takes the stock and creates one sales order");
+  const po = await db.purchaseOrder.findUnique({ where: { id: draft.id }, include: { salesOrder: true } });
+  check([po.subtotalCents, po.freightCents], [100650, 1500], "cost and freight are worked out on the server");
+  const soPath = `/vendor/orders/${po.salesOrder.id}`;
+  check((await (await get("/vendor/orders", vendor.cookie)).text()).includes("North Dealer"), true, "it appears in the vendor's order list");
+  check(await db.stockChange.count({ where: { vendorId: vendor.id, type: "ORDER" } }), 2, "the stock history records the order");
+
+  await submitOrder(north, f, "send", [2, 1], total);
+  check([await left(), await sales()], [[8, 2], 1], "sending the same order again does nothing");
+
+  const twice = await orderForm(north);
+  await Promise.all([1, 2, 3].map(() => submitOrder(north, twice, "send", [1, 0], 44950 + 1500)));
+  check(
+    [await left(), await sales(), await db.purchaseOrder.count({ where: { id: twice.id } })],
+    [[7, 2], 2, 1],
+    "a triple click on a new order makes exactly one order",
+  );
+
+  // Two dealers go for the same last units at the same moment.
+  const a = await orderForm(north);
+  const b = await orderForm(south);
+  await Promise.all([submitOrder(north, a, "send", [5, 0], 224750 + 1500), submitOrder(south, b, "send", [5, 0], 449500 + 1500)]);
+  const winners = [await status(a.id), await status(b.id)].filter((s) => s === "SENT");
+  check([winners.length, await left(), await sales()], [1, [2, 2], 3], "two buyers, stock for one: only one order goes through");
+
+  // Who may touch an order.
+  check((await get(draftPath, south.cookie)).status === 404 || !(await (await get(draftPath, south.cookie)).text()).includes("SV-200"), true, "another dealer can't see the order");
+  check((await get(soPath, rival.cookie)).status === 404 || !(await (await get(soPath, rival.cookie)).text()).includes("North Dealer"), true, "another vendor can't see the sales order");
+  const soHtml = await (await get(soPath, vendor.cookie)).text();
+  const actionForm = (intent) => [...soHtml.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((x) => x.includes(`value="${intent}"`));
+  await post("/vendor", rival.cookie, actionForm("cancel"), {});
+  await post("/dealer", south.cookie, actionForm("cancel"), {});
+  await post("/dealer", north.cookie, actionForm("ship"), {});
+  check([await status(draft.id), await left()], ["SENT", [2, 2]], "others can't cancel it, and a dealer can't mark it shipped");
+
+  const unused = await orderForm(south);
+  await db.product.update({ where: { id: table }, data: { active: false } });
+  await submitOrder(south, unused, "send", [0, 1], 21500 + 1500);
+  check([await status(unused.id), await left()], [undefined, [2, 2]], "an inactive product can't be ordered");
+  await db.product.update({ where: { id: table }, data: { active: true } });
+  await db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: south.id }, data: { status: "DECLINED" } });
+  await submitOrder(south, unused, "send", [0, 1], 21500 + 1500);
+  check([await status(unused.id), await left()], [undefined, [2, 2]], "a dealer who lost approval can't send");
+
+  check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${fryer}"`]), true, "vendor tries to delete an ordered product");
+  check(!!(await db.product.findUnique({ where: { id: fryer } })), true, "a product on an open order can't be deleted");
+
+  // Cancelling before shipping puts the stock back, once.
+  const cancelPath = draftPath;
+  const cancelForm = [...(await (await get(cancelPath, north.cookie)).text()).matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((x) => x.includes('value="cancel"'));
+  await Promise.all([1, 2].map(() => post(cancelPath, north.cookie, cancelForm, {})));
+  check([await status(draft.id), await left()], ["CANCELLED", [4, 3]], "cancelling returns the stock exactly once");
+  await post(soPath, vendor.cookie, actionForm("ship"), {});
+  check(await status(draft.id), "CANCELLED", "a cancelled order can't be shipped");
+
+  const second = await db.salesOrder.findFirst({ where: { purchaseOrderId: twice.id } });
+  const secondPath = `/vendor/orders/${second.id}`;
+  const secondForms = [...(await (await get(secondPath, vendor.cookie)).text()).matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]);
+  await post(secondPath, vendor.cookie, secondForms.find((x) => x.includes('value="ship"')), {});
+  await post(secondPath, vendor.cookie, secondForms.find((x) => x.includes('value="cancel"')), {});
+  check([await status(twice.id), await left()], ["SHIPPED", [4, 3]], "a shipped order can't be cancelled and keeps its stock");
+
+  const open = [a, b];
+  const winner = (await status(a.id)) === "SENT" ? open[0] : open[1];
+  const third = await db.salesOrder.findFirst({ where: { purchaseOrderId: winner.id } });
+  await press(`/vendor/orders/${third.id}`, vendor.cookie, ['value="cancel"']);
+  check([await status(winner.id), await left()], ["CANCELLED", [9, 3]], "the vendor can cancel too, and the stock comes back");
+
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");
   check((await link(south)).discountBps, null, "removing a dealer forgets their discount");

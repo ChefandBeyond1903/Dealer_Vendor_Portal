@@ -1,0 +1,229 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { getViewer, requireCompanyType } from "@/lib/dal";
+import { effectiveDiscount, netCost } from "@/lib/pricing";
+import { estimateShipping } from "@/lib/shipping";
+
+export type OrderState = { error?: string };
+
+const MAX_CENTS = 2_000_000_000;
+
+/** Thrown inside a transaction, so that everything done in it is rolled back. */
+class Refused extends Error {}
+
+const orderSchema = z.object({
+  id: z.uuid(),
+  vendorId: z.string().min(1),
+  warehouseId: z.string().min(1, "Choose a warehouse."),
+  note: z.string().trim().max(500).default(""),
+  intent: z.enum(["save", "send"]),
+  // The total on screen when "send" was pressed.
+  expectedTotal: z.coerce.number().int().min(0),
+});
+
+/**
+ * "Save" keeps a draft. "Save and Send" also takes the stock and creates the
+ * vendor's sales order — all in one transaction, or none of it.
+ */
+export async function placeOrder(_: OrderState, form: FormData): Promise<OrderState> {
+  const viewer = await requireCompanyType("DEALER");
+  const dealerId = viewer.company.id;
+  const parsed = orderSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const d = parsed.data;
+  const send = d.intent === "send";
+
+  // Only quantities are taken from the browser; prices are read below.
+  const wanted = new Map<string, number>();
+  for (const [key, value] of form) {
+    if (!key.startsWith("qty_") || typeof value !== "string" || !value.trim()) continue;
+    if (!/^\d{1,5}$/.test(value.trim())) return { error: "Quantities must be whole numbers from 0 to 99999." };
+    if (Number(value) > 0) wanted.set(key.slice(4), Number(value));
+  }
+  if (!wanted.size) return { error: "Enter a quantity for at least one product." };
+
+  let outcome: "saved" | "sent" | "already";
+  try {
+    outcome = await db.$transaction(async (tx) => {
+      const existing = await tx.purchaseOrder.findUnique({ where: { id: d.id } });
+      if (existing && existing.dealerId !== dealerId) throw new Refused("Order not found.");
+      if (existing && existing.status !== "DRAFT") return "already";
+      const vendorId = existing?.vendorId ?? d.vendorId;
+
+      const link = await tx.connection.findFirst({
+        where: { dealerId, vendorId, status: "APPROVED" },
+        select: { discountBps: true, group: { select: { discountBps: true } } },
+      });
+      if (!link) throw new Refused("This vendor no longer has you approved.");
+      const warehouse = await tx.warehouse.findFirst({ where: { id: d.warehouseId, vendorId } });
+      if (!warehouse) throw new Refused("Choose a warehouse.");
+      const products = await tx.product.findMany({ where: { id: { in: [...wanted.keys()] }, vendorId, active: true } });
+      if (products.length !== wanted.size) throw new Refused("A product on this order is no longer available.");
+
+      const bps = effectiveDiscount(link);
+      const lines = products.map((p) => ({
+        productId: p.id,
+        modelNumber: p.modelNumber,
+        description: p.description,
+        quantity: wanted.get(p.id)!,
+        unitCostCents: netCost(p.listPriceCents, bps),
+      }));
+      const subtotalCents = lines.reduce((sum, l) => sum + l.quantity * l.unitCostCents, 0);
+      if (subtotalCents > MAX_CENTS) throw new Refused("This order is too large. Split it into smaller orders.");
+      const rule = await tx.shippingRule.findUnique({
+        where: { vendorId },
+        include: { rates: { orderBy: { minimum: "asc" } } },
+      });
+      const units = lines.reduce((sum, l) => sum + l.quantity, 0);
+      const freightCents = estimateShipping(rule, units, subtotalCents).shippingCents;
+      if (send && d.expectedTotal !== subtotalCents + (freightCents ?? 0)) {
+        throw new Refused("Prices or freight changed since you opened this page. Check the new total and send again.");
+      }
+
+      const data = { warehouseId: warehouse.id, note: d.note, subtotalCents, freightCents };
+      if (existing) {
+        await tx.purchaseOrderLine.deleteMany({ where: { orderId: d.id } });
+        await tx.purchaseOrder.update({ where: { id: d.id }, data: { ...data, lines: { create: lines } } });
+      } else {
+        const last = await tx.purchaseOrder.aggregate({ where: { dealerId }, _max: { number: true } });
+        await tx.purchaseOrder.create({
+          data: { ...data, id: d.id, dealerId, vendorId, number: (last._max.number ?? 1000) + 1, lines: { create: lines } },
+        });
+      }
+      if (!send) return "saved";
+
+      // Claim the draft first: only one send can move it out of DRAFT.
+      const claimed = await tx.purchaseOrder.updateMany({
+        where: { id: d.id, dealerId, status: "DRAFT" },
+        data: { status: "SENT", sentAt: new Date() },
+      });
+      if (!claimed.count) return "already";
+
+      const last = await tx.salesOrder.aggregate({ where: { vendorId }, _max: { number: true } });
+      const number = (last._max.number ?? 1000) + 1;
+      await tx.salesOrder.create({ data: { vendorId, number, purchaseOrderId: d.id } });
+
+      for (const line of lines) {
+        const key = { productId: line.productId, warehouseId: warehouse.id };
+        // The "enough stock" test is part of the update, so it can't oversell.
+        const taken = await tx.stock.updateMany({
+          where: { ...key, available: { gte: line.quantity } },
+          data: { available: { decrement: line.quantity } },
+        });
+        if (!taken.count) {
+          const left = await tx.stock.findUnique({ where: { productId_warehouseId: key } });
+          throw new Refused(`Only ${left?.available ?? 0} of ${line.modelNumber} available in ${warehouse.name}.`);
+        }
+        const now = await tx.stock.findUniqueOrThrow({ where: { productId_warehouseId: key } });
+        await tx.stockChange.create({
+          data: {
+            ...key,
+            vendorId,
+            modelNumber: line.modelNumber,
+            warehouseName: warehouse.name,
+            // The dealer company, not the person: the vendor reads this.
+            userName: viewer.company.name,
+            type: "ORDER",
+            availableBefore: now.available + line.quantity,
+            availableAfter: now.available,
+            onOrderBefore: now.onOrder,
+            onOrderAfter: now.onOrder,
+            etaBefore: now.eta,
+            etaAfter: now.eta,
+            note: `Sales order ${number}`,
+          },
+        });
+      }
+      return "sent";
+    });
+  } catch (err) {
+    if (err instanceof Refused) {
+      revalidatePath("/dealer/orders", "layout");
+      return { error: err.message };
+    }
+    // The same form submitted twice at once: the other request created it.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return { error: "This order was already submitted. Check your order list." };
+    }
+    throw err;
+  }
+  revalidatePath("/dealer/orders", "layout");
+  revalidatePath("/vendor", "layout");
+  redirect(`/dealer/orders/${d.id}?done=${outcome}`);
+}
+
+export async function deleteDraft(form: FormData): Promise<void> {
+  const viewer = await requireCompanyType("DEALER");
+  await db.purchaseOrder.deleteMany({
+    where: { id: String(form.get("orderId") ?? ""), dealerId: viewer.company.id, status: "DRAFT" },
+  });
+  revalidatePath("/dealer/orders", "layout");
+  redirect("/dealer/orders");
+}
+
+/**
+ * "ship" (vendor) or "cancel" (either side) a sent order. Only an order still
+ * waiting to ship can change, so stock is returned once at most.
+ */
+export async function changeOrder(_: OrderState, form: FormData): Promise<OrderState> {
+  const viewer = await getViewer();
+  if (!viewer) redirect("/login");
+  const id = String(form.get("orderId") ?? "");
+  const isVendor = viewer.company.type === "VENDOR";
+  const mine = isVendor ? { id, vendorId: viewer.company.id } : { id, dealerId: viewer.company.id };
+  const intent = form.get("intent");
+  if (intent !== "cancel" && !(intent === "ship" && isVendor)) return { error: "Not allowed." };
+
+  const done = await db.$transaction(async (tx) => {
+    const { count } = await tx.purchaseOrder.updateMany({
+      where: { ...mine, status: "SENT" },
+      data:
+        intent === "ship"
+          ? { status: "SHIPPED", shippedAt: new Date() }
+          : { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: viewer.company.name },
+    });
+    if (!count) return false;
+    if (intent === "ship") return true;
+
+    const order = await tx.purchaseOrder.findUniqueOrThrow({
+      where: { id },
+      include: { lines: true, warehouse: true, salesOrder: true },
+    });
+    for (const line of order.lines) {
+      // Products on open orders can't be deleted, so this is only a safeguard.
+      if (!line.productId) continue;
+      const key = { productId: line.productId, warehouseId: order.warehouseId };
+      const now = await tx.stock.upsert({
+        where: { productId_warehouseId: key },
+        update: { available: { increment: line.quantity } },
+        create: { ...key, available: line.quantity },
+      });
+      await tx.stockChange.create({
+        data: {
+          ...key,
+          vendorId: order.vendorId,
+          modelNumber: line.modelNumber,
+          warehouseName: order.warehouse.name,
+          userName: isVendor ? viewer.name : viewer.company.name,
+          type: "ORDER_CANCELLED",
+          availableBefore: now.available - line.quantity,
+          availableAfter: now.available,
+          onOrderBefore: now.onOrder,
+          onOrderAfter: now.onOrder,
+          etaBefore: now.eta,
+          etaAfter: now.eta,
+          note: `Sales order ${order.salesOrder?.number}`,
+        },
+      });
+    }
+    return true;
+  });
+  revalidatePath("/dealer/orders", "layout");
+  revalidatePath("/vendor", "layout");
+  return done ? {} : { error: "This order has already shipped or been cancelled." };
+}

@@ -30,6 +30,7 @@ export async function Portal({
         <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-zinc-200 bg-white px-4 py-2 text-sm text-indigo-600">
           <Link href="/dealer">Vendors</Link>
           <Link href="/dealer/catalog">Catalog</Link>
+          <Link href="/dealer/orders">Orders</Link>
           <Link href="/dealer/inventory">My inventory</Link>
         </nav>
       )}

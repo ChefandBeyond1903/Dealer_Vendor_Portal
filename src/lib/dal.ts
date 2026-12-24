@@ -150,6 +150,85 @@ export function getInventoryItem(viewer: Viewer, id: string) {
   return db.dealerItem.findFirst({ where: { id, dealerId: viewer.company.id } });
 }
 
+/**
+ * Dealer side: what's needed to build an order with one approved vendor — live
+ * stock by warehouse, this dealer's cost and the vendor's freight rule.
+ */
+export async function getOrderForm(viewer: Viewer, vendorId: string) {
+  const vendor = await getApprovedCatalog(viewer, vendorId);
+  if (!vendor) return null;
+  const [warehouses, stock] = await Promise.all([
+    db.warehouse.findMany({ where: { vendorId: vendor.id }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } }),
+    db.stock.findMany({
+      where: { product: { vendorId: vendor.id, active: true } },
+      select: { productId: true, warehouseId: true, available: true, onOrder: true, eta: true },
+    }),
+  ]);
+  return {
+    vendorId: vendor.id,
+    vendorName: vendor.name,
+    shipping: vendor.shippingRule,
+    warehouses,
+    products: vendor.products.map((p) => ({
+      id: p.id,
+      modelNumber: p.modelNumber,
+      description: p.description,
+      netCostCents: p.netCostCents,
+      stock: Object.fromEntries(
+        stock.filter((s) => s.productId === p.id).map((s) => [s.warehouseId, { available: s.available, onOrder: s.onOrder, eta: s.eta }]),
+      ),
+    })),
+  };
+}
+
+/** Dealer side: vendors this dealer can order from. */
+export function listApprovedVendors(viewer: Viewer) {
+  return db.company.findMany({
+    where: { type: "VENDOR", dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
+    orderBy: { nameKey: "asc" },
+    select: { id: true, name: true },
+  });
+}
+
+const orderInclude = {
+  lines: { orderBy: { modelNumber: "asc" } },
+  warehouse: { select: { name: true } },
+  // Company names only — never the other side's people.
+  vendor: { select: { name: true } },
+  dealer: { select: { name: true } },
+  salesOrder: { select: { number: true } },
+} as const;
+
+export function listPurchaseOrders(viewer: Viewer) {
+  return db.purchaseOrder.findMany({
+    where: { dealerId: viewer.company.id },
+    include: orderInclude,
+    orderBy: { number: "desc" },
+    take: PRODUCT_PAGE,
+  });
+}
+
+export function getPurchaseOrder(viewer: Viewer, id: string) {
+  return db.purchaseOrder.findFirst({ where: { id, dealerId: viewer.company.id }, include: orderInclude });
+}
+
+/** Vendor side. Drafts have no sales order, so a vendor can never see one. */
+export function listSalesOrders(viewer: Viewer) {
+  return db.salesOrder.findMany({
+    where: { vendorId: viewer.company.id },
+    include: { purchaseOrder: { include: orderInclude } },
+    orderBy: { number: "desc" },
+    take: PRODUCT_PAGE,
+  });
+}
+
+export function getSalesOrder(viewer: Viewer, id: string) {
+  return db.salesOrder.findFirst({
+    where: { id, vendorId: viewer.company.id },
+    include: { purchaseOrder: { include: orderInclude } },
+  });
+}
+
 export const PRODUCT_PAGE = 200;
 
 /** Vendor side: the viewer's own catalog, optionally searched. */

@@ -64,6 +64,17 @@ UMRP, the dealer's cost, spec sheet and stock by warehouse, with search and a
 vendor filter. /dealer/inventory is the dealer's own list (add, edit, delete,
 search), private to that dealer.
 
+## Orders
+
+A dealer builds a purchase order on /dealer/orders (live stock, their cost and
+freight). "Save" keeps a draft. "Save and Send" runs in one database transaction:
+it re-prices the order, takes the stock from the chosen warehouse and creates the
+vendor's sales order (/vendor/orders); if anything is short, nothing changes.
+Either side can cancel until the vendor marks it shipped, which returns the stock.
+
+Overselling and double sends are stopped by conditional updates and unique keys,
+not by timing. On Postgres, re-run the tests: SQLite queues transactions.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

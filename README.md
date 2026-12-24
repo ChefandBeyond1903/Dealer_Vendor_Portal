@@ -21,6 +21,13 @@ Password for all three: `Portal-demo-2026`
 | dealer1@example.com | North Dealer | /dealer |
 | dealer2@example.com | South Dealer | /dealer |
 
+## Dealer approval
+
+A dealer sees a vendor's products only after the vendor approves them. The dealer
+asks from /dealer; the vendor approves, declines or later removes them on
+/vendor. Sample data: North Dealer is approved by Sample Vendor Co, South
+Dealer is waiting.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

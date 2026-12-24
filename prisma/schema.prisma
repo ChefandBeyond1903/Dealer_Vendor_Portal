@@ -20,6 +20,45 @@ model Company {
   type      CompanyType
   createdAt DateTime    @default(now())
   users     User[]
+  // As a vendor: its catalog, and the dealers who asked to see it.
+  products      Product[]
+  dealerLinks   Connection[] @relation("vendor")
+  // As a dealer: the vendors it asked for access.
+  vendorLinks   Connection[] @relation("dealer")
+}
+
+enum ConnectionStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+// A dealer may see a vendor's products only while this is APPROVED.
+model Connection {
+  id          String           @id @default(cuid())
+  vendorId    String
+  vendor      Company          @relation("vendor", fields: [vendorId], references: [id], onDelete: Cascade)
+  dealerId    String
+  dealer      Company          @relation("dealer", fields: [dealerId], references: [id], onDelete: Cascade)
+  status      ConnectionStatus @default(PENDING)
+  requestedAt DateTime         @default(now())
+  decidedAt   DateTime?
+
+  @@unique([vendorId, dealerId])
+  @@index([dealerId])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  vendorId    String
+  vendor      Company  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  sku         String
+  name        String
+  description String   @default("")
+  priceCents  Int
+  createdAt   DateTime @default(now())
+
+  @@unique([vendorId, sku])
 }
 
 model User {

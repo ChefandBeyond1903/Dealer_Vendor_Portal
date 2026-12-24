@@ -29,4 +29,30 @@ async function main() {
   }
 }
 
-main().finally(() => db.$disconnect());
+main().then(sampleCatalog).finally(() => db.$disconnect());
+
+/** A few products, one approved dealer and one waiting for approval. */
+async function sampleCatalog() {
+  const id = async (name: string) =>
+    (await db.company.findUniqueOrThrow({ where: { nameKey: name.toLowerCase() } })).id;
+  const vendorId = await id("Sample Vendor Co");
+  for (const [sku, name, priceCents] of [
+    ["SV-100", "Sample Reach-In Refrigerator", 219900],
+    ["SV-200", "Sample Gas Fryer", 89900],
+    ["SV-300", "Sample Work Table", 21500],
+  ] as const) {
+    await db.product.upsert({
+      where: { vendorId_sku: { vendorId, sku } },
+      update: {},
+      create: { vendorId, sku, name, priceCents },
+    });
+  }
+  for (const [dealer, status] of [["North Dealer", "APPROVED"], ["South Dealer", "PENDING"]] as const) {
+    const dealerId = await id(dealer);
+    await db.connection.upsert({
+      where: { vendorId_dealerId: { vendorId, dealerId } },
+      update: {},
+      create: { vendorId, dealerId, status, decidedAt: status === "APPROVED" ? new Date() : null },
+    });
+  }
+}

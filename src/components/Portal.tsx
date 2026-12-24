@@ -2,7 +2,15 @@ import { logout } from "@/app/actions";
 import { listColleagues, type Viewer } from "@/lib/dal";
 
 /** The signed-in frame shared by the vendor and dealer areas. */
-export async function Portal({ viewer, title }: { viewer: Viewer; title: string }) {
+export async function Portal({
+  viewer,
+  title,
+  children,
+}: {
+  viewer: Viewer;
+  title: string;
+  children?: React.ReactNode;
+}) {
   const people = await listColleagues(viewer);
   return (
     <>
@@ -15,7 +23,8 @@ export async function Portal({ viewer, title }: { viewer: Viewer; title: string 
           <button className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm">Sign out</button>
         </form>
       </header>
-      <main className="w-full flex-1 p-4">
+      <main className="w-full flex-1 space-y-4 p-4">
+        {children}
         <section className="rounded-lg border border-zinc-200 bg-white p-4">
           <h2 className="mb-2 font-semibold">People at {viewer.company.name}</h2>
           <ul className="divide-y divide-zinc-100 text-sm">

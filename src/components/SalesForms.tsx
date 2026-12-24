@@ -105,6 +105,19 @@ export function DocumentBuilder({
           first.
         </p>
       )}
+      {choices.length === 0 && (
+        <p className="rounded bg-amber-50 px-3 py-2 text-amber-800">
+          You have no products to add yet. Add one in{" "}
+          <Link href="/dealer/inventory/new" className="underline">
+            My inventory
+          </Link>
+          , or{" "}
+          <Link href="/dealer" className="underline">
+            ask a vendor for access
+          </Link>{" "}
+          and wait for their approval.
+        </p>
+      )}
       <div>
         <label className="block">
           Add a product

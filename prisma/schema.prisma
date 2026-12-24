@@ -29,6 +29,8 @@ model Company {
   stockChanges  StockChange[]
   buyingGroups  BuyingGroup[]
   shippingRule  ShippingRule?
+  // As a dealer: its own inventory. No vendor can read it.
+  dealerItems   DealerItem[]
 }
 
 enum ConnectionStatus {
@@ -190,6 +192,22 @@ model ShippingRate {
   costCents Int
 
   @@unique([vendorId, minimum])
+}
+
+model DealerItem {
+  id          String   @id @default(cuid())
+  dealerId    String
+  dealer      Company  @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  modelNumber String
+  modelKey    String
+  description String
+  quantity    Int      @default(0)
+  costCents   Int?
+  priceCents  Int?
+  location    String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  @@unique([dealerId, modelKey])
 }
 
 model User {

@@ -7,7 +7,7 @@ export const MAX_SPEC_SHEET_BYTES = 10 * 1024 * 1024;
 const blankToNull = (v: string) => (v === "" ? null : v);
 
 /** "1,299.5" or "$1,299.50" to cents. */
-function money(label: string) {
+export function money(label: string) {
   return z
     .string()
     .trim()
@@ -16,7 +16,7 @@ function money(label: string) {
     .transform((v) => Math.round(Number(v) * 100));
 }
 
-function optionalMoney(label: string) {
+export function optionalMoney(label: string) {
   return z.string().trim().transform(blankToNull).pipe(money(label).nullable());
 }
 

@@ -352,6 +352,44 @@ try {
   await setShipping(vendor, { basis: "QUANTITY", freeFrom: "", from0: "", cost0: "", from1: "", cost1: "" });
   check(await rule(), null, "clearing every field removes the shipping rule");
 
+  // Combined catalog. North has a 50% discount here; the rival hasn't approved North.
+  const text = async (path, who) => (await (await get(path, who.cookie)).text()).replaceAll("<!-- -->", "");
+  await db.product.create({ data: { vendorId: rivalId, modelNumber: "RIVAL-9", modelKey: "rival-9", description: "Rival item", listPriceCents: 100 } });
+  let cat = await text("/dealer/catalog", north);
+  check(
+    ["NEW-1", "Your cost", "$649.75", "$1,299.50", "$1,199.00", "Spec sheet", "Sample Vendor Co", "Nashville", "15 available", "Clarksville"].filter((s) => !cat.includes(s)),
+    [],
+    "catalog shows prices, my cost, spec sheet and stock by warehouse",
+  );
+  check(cat.includes("RIVAL-9"), false, "catalog leaves out vendors that haven't approved the dealer");
+  check((await text(`/dealer/catalog?vendor=${rivalId}`, north)).includes("RIVAL-9"), false, "asking for that vendor by id doesn't help");
+  cat = await text("/dealer/catalog?q=fryer", north);
+  check([cat.includes("SV-200"), cat.includes("SV-100")], [true, false], "catalog search");
+  await db.product.update({ where: { id: made.id }, data: { active: false } });
+  check((await text("/dealer/catalog", north)).includes("NEW-1"), false, "catalog hides inactive products");
+  check((await get("/dealer/catalog", vendor.cookie)).headers.get("location"), "/vendor", "a vendor can't open the dealer catalog");
+
+  // The dealer's own inventory.
+  const item = { modelNumber: "MY-1", description: "Floor model mixer", quantity: "3", costCents: "450", priceCents: "", location: "Showroom" };
+  const addItem = (who, extra) => press("/dealer/inventory/new", who.cookie, ['name="modelNumber"'], { ...item, ...extra });
+  await addItem(north, { quantity: "-2" });
+  await addItem(north);
+  await addItem(north, { modelNumber: "my-1", description: "Duplicate" });
+  let mine = await db.dealerItem.findMany({ where: { dealerId: north.id } });
+  check(mine.map((i) => [i.modelNumber, i.quantity, i.costCents, i.priceCents, i.location]), [["MY-1", 3, 45000, null, "Showroom"]], "dealer adds a product by hand; bad and duplicate entries are refused");
+
+  const itemPath = `/dealer/inventory/${mine[0].id}`;
+  const itemForm = (await text(itemPath, north)).match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*name="modelNumber"[\s\S]*?<\/form>/)[0];
+  await post(itemPath, north.cookie, itemForm, { ...item, quantity: "8" });
+  check((await db.dealerItem.findUnique({ where: { id: mine[0].id } })).quantity, 8, "dealer edits their inventory");
+  await post("/dealer/inventory/new", south.cookie, itemForm, { ...item, description: "Hijacked" });
+  check((await db.dealerItem.findUnique({ where: { id: mine[0].id } })).description, "Floor model mixer", "another dealer can't edit it");
+  check((await text("/dealer/inventory", south)).includes("MY-1"), false, "another dealer can't see it");
+  check((await get("/dealer/inventory", vendor.cookie)).headers.get("location"), "/vendor", "a vendor can't see dealer inventory");
+  check((await text("/dealer/inventory?q=mixer", north)).includes("MY-1"), true, "dealer searches their inventory");
+  await press("/dealer/inventory", north.cookie, ['name="itemId"', `value="${mine[0].id}"`]);
+  check(await db.dealerItem.count({ where: { dealerId: north.id } }), 0, "dealer deletes from their inventory");
+
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");
   check((await link(south)).discountBps, null, "removing a dealer forgets their discount");

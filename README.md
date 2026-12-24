@@ -57,6 +57,13 @@ optional free freight level. Dealers enter quantities on a vendor's product page
 to see estimated shipping and what is left to reach free freight. It's an
 estimate only; there is no ordering yet.
 
+## Dealer catalog and inventory
+
+/dealer/catalog lists active products from every approved vendor with list, MAP,
+UMRP, the dealer's cost, spec sheet and stock by warehouse, with search and a
+vendor filter. /dealer/inventory is the dealer's own list (add, edit, delete,
+search), private to that dealer.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

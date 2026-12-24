@@ -81,6 +81,75 @@ export function getOwnShipping(viewer: Viewer) {
   return db.shippingRule.findUnique({ where: { vendorId: viewer.company.id }, select: shippingFields });
 }
 
+// What dealers may know about stock: quantities and arrival date per warehouse —
+// not history, notes or addresses.
+const dealerStockSelect = {
+  where: { OR: [{ available: { gt: 0 } }, { onOrder: { gt: 0 } }] },
+  select: { available: true, onOrder: true, eta: true, warehouse: { select: { name: true } } },
+  orderBy: { warehouse: { nameKey: "asc" as const } },
+};
+
+export const CATALOG_PAGE = 50;
+
+/**
+ * Dealer side: active products of every vendor that has approved this dealer,
+ * each at this dealer's net cost. Discounts and groups stay in this function.
+ */
+export async function searchCatalog(viewer: Viewer, { q, vendorId, page }: { q: string; vendorId: string; page: number }) {
+  const links =
+    viewer.company.type === "DEALER"
+      ? await db.connection.findMany({
+          where: { dealerId: viewer.company.id, status: "APPROVED" },
+          orderBy: { vendor: { nameKey: "asc" } },
+          select: {
+            vendorId: true,
+            discountBps: true,
+            group: { select: { discountBps: true } },
+            vendor: { select: { name: true } },
+          },
+        })
+      : [];
+  const vendors = links.map((l) => ({ id: l.vendorId, name: l.vendor.name }));
+  const where = {
+    active: true,
+    // Always limited to approved vendors; the filter can only narrow that.
+    vendorId: { in: vendors.map((v) => v.id).filter((id) => !vendorId || id === vendorId) },
+    ...(q && { OR: [{ modelNumber: { contains: q } }, { description: { contains: q } }] }),
+  };
+  const [rows, total] = await Promise.all([
+    db.product.findMany({
+      where,
+      select: { ...productFields, vendorId: true, stock: dealerStockSelect },
+      orderBy: [{ modelKey: "asc" }, { id: "asc" }],
+      skip: (page - 1) * CATALOG_PAGE,
+      take: CATALOG_PAGE,
+    }),
+    db.product.count({ where }),
+  ]);
+  const products = rows.map(({ vendorId: from, ...p }) => {
+    const link = links.find((l) => l.vendorId === from)!;
+    return { ...p, vendorName: link.vendor.name, netCostCents: netCost(p.listPriceCents, effectiveDiscount(link)) };
+  });
+  return { products, total, vendors };
+}
+
+/** Dealer side: the viewer's own inventory. */
+export async function searchInventory(viewer: Viewer, q: string) {
+  const where = {
+    dealerId: viewer.company.id,
+    ...(q && { OR: [{ modelNumber: { contains: q } }, { description: { contains: q } }] }),
+  };
+  const [items, total] = await Promise.all([
+    db.dealerItem.findMany({ where, orderBy: { modelKey: "asc" }, take: PRODUCT_PAGE }),
+    db.dealerItem.count({ where }),
+  ]);
+  return { items, total };
+}
+
+export function getInventoryItem(viewer: Viewer, id: string) {
+  return db.dealerItem.findFirst({ where: { id, dealerId: viewer.company.id } });
+}
+
 export const PRODUCT_PAGE = 200;
 
 /** Vendor side: the viewer's own catalog, optionally searched. */
@@ -164,12 +233,7 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
         where: { active: true },
         select: {
           ...productFields,
-          // Quantities and arrival date only — not history, notes or addresses.
-          stock: {
-            where: { OR: [{ available: { gt: 0 } }, { onOrder: { gt: 0 } }] },
-            select: { available: true, onOrder: true, eta: true, warehouse: { select: { name: true } } },
-            orderBy: { warehouse: { nameKey: "asc" } },
-          },
+          stock: dealerStockSelect,
         },
         orderBy: { modelKey: "asc" },
       },

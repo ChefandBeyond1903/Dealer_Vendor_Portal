@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { logout } from "@/app/actions";
 import { listColleagues, type Viewer } from "@/lib/dal";
 
@@ -25,6 +26,13 @@ export async function Portal({
           <button className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm">Sign out</button>
         </form>
       </header>
+      {viewer.company.type === "DEALER" && (
+        <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-zinc-200 bg-white px-4 py-2 text-sm text-indigo-600">
+          <Link href="/dealer">Vendors</Link>
+          <Link href="/dealer/catalog">Catalog</Link>
+          <Link href="/dealer/inventory">My inventory</Link>
+        </nav>
+      )}
       <main className="w-full flex-1 space-y-4 p-4">
         {children}
         {!hidePeople && (

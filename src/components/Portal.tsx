@@ -1,0 +1,32 @@
+import { logout } from "@/app/actions";
+import { listColleagues, type Viewer } from "@/lib/dal";
+
+/** The signed-in frame shared by the vendor and dealer areas. */
+export async function Portal({ viewer, title }: { viewer: Viewer; title: string }) {
+  const people = await listColleagues(viewer);
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-white px-4 py-3">
+        <span className="font-semibold">{title}</span>
+        <span className="text-sm text-zinc-500">
+          {viewer.company.name} · {viewer.name}
+        </span>
+        <form action={logout} className="ml-auto">
+          <button className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm">Sign out</button>
+        </form>
+      </header>
+      <main className="w-full flex-1 p-4">
+        <section className="rounded-lg border border-zinc-200 bg-white p-4">
+          <h2 className="mb-2 font-semibold">People at {viewer.company.name}</h2>
+          <ul className="divide-y divide-zinc-100 text-sm">
+            {people.map((p) => (
+              <li key={p.id} className="py-1.5">
+                {p.name} <span className="text-zinc-500">· {p.email}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
+    </>
+  );
+}

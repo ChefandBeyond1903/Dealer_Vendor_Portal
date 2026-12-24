@@ -1,0 +1,47 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum CompanyType {
+  VENDOR
+  DEALER
+}
+
+model Company {
+  id        String      @id @default(cuid())
+  name      String
+  // Lower-cased name, so "Acme" and "ACME" can't both sign up.
+  nameKey   String      @unique
+  type      CompanyType
+  createdAt DateTime    @default(now())
+  users     User[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  // Exactly one company per user.
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id])
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+
+  @@index([companyId])
+}
+
+model Session {
+  // SHA-256 of the cookie value, so a leaked database can't be replayed.
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+}

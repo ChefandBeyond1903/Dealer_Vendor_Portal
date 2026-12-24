@@ -73,6 +73,8 @@ export function listDealerRequests(viewer: Viewer) {
 const productFields = {
   id: true,
   modelNumber: true,
+  sku: true,
+  category: true,
   description: true,
   listPriceCents: true,
   mapPriceCents: true,
@@ -104,48 +106,63 @@ const dealerStockSelect = {
   orderBy: { warehouse: { nameKey: "asc" as const } },
 };
 
-export const CATALOG_PAGE = 50;
+
+/** The vendors that have approved this dealer, with what's needed to work out cost. */
+function approvedVendorLinks(viewer: Viewer) {
+  if (viewer.company.type !== "DEALER") return Promise.resolve([]);
+  return db.connection.findMany({
+    where: { dealerId: viewer.company.id, status: "APPROVED", vendor: { status: "APPROVED" } },
+    orderBy: { vendor: { nameKey: "asc" } },
+    select: {
+      vendorId: true,
+      discountBps: true,
+      group: { select: { discountBps: true } },
+      vendor: { select: { name: true } },
+    },
+  });
+}
 
 /**
- * Dealer side: active products of every vendor that has approved this dealer,
- * each at this dealer's net cost. Discounts and groups stay in this function.
+ * Active products of approved vendors, each at this dealer's net cost and
+ * selling price. Discounts and groups stay in this function.
  */
-export async function searchCatalog(viewer: Viewer, { q, vendorId, page }: { q: string; vendorId: string; page: number }) {
-  const links =
-    viewer.company.type === "DEALER"
-      ? await db.connection.findMany({
-          where: { dealerId: viewer.company.id, status: "APPROVED", vendor: { status: "APPROVED" } },
-          orderBy: { vendor: { nameKey: "asc" } },
-          select: {
-            vendorId: true,
-            discountBps: true,
-            group: { select: { discountBps: true } },
-            vendor: { select: { name: true } },
-          },
-        })
-      : [];
-  const vendors = links.map((l) => ({ id: l.vendorId, name: l.vendor.name }));
-  const where = {
-    active: true,
-    // Always limited to approved vendors; the filter can only narrow that.
-    vendorId: { in: vendors.map((v) => v.id).filter((id) => !vendorId || id === vendorId) },
-    ...(q && { OR: [{ modelNumber: { contains: q } }, { description: { contains: q } }] }),
-  };
-  const [rows, total] = await Promise.all([
-    db.product.findMany({
-      where,
-      select: { ...productFields, vendorId: true, stock: dealerStockSelect },
-      orderBy: [{ modelKey: "asc" }, { id: "asc" }],
-      skip: (page - 1) * CATALOG_PAGE,
-      take: CATALOG_PAGE,
-    }),
-    db.product.count({ where }),
-  ]);
-  const products = rows.map(({ vendorId: from, ...p }) => {
-    const link = links.find((l) => l.vendorId === from)!;
-    return { ...p, vendorName: link.vendor.name, netCostCents: netCost(p.listPriceCents, effectiveDiscount(link)) };
+async function dealerProducts(viewer: Viewer, id?: string) {
+  const links = await approvedVendorLinks(viewer);
+  const rows = await db.product.findMany({
+    // Always limited to vendors that approved this dealer.
+    where: { id, active: true, vendorId: { in: links.map((l) => l.vendorId) } },
+    select: {
+      ...productFields,
+      vendorId: true,
+      stock: dealerStockSelect,
+      dealerPrices: { where: { dealerId: viewer.company.id }, select: { priceCents: true } },
+    },
+    orderBy: [{ modelKey: "asc" }, { id: "asc" }],
+    take: LIST_LIMIT,
   });
-  return { products, total, vendors };
+  const products = rows.map(({ vendorId: from, dealerPrices, ...p }) => {
+    const link = links.find((l) => l.vendorId === from)!;
+    return {
+      ...p,
+      vendorName: link.vendor.name,
+      netCostCents: netCost(p.listPriceCents, effectiveDiscount(link)),
+      sellingCents: dealerPrices[0]?.priceCents ?? null,
+    };
+  });
+  return { products, vendors: links.map((l) => ({ id: l.vendorId, name: l.vendor.name })) };
+}
+
+export async function getCatalogProduct(viewer: Viewer, id: string) {
+  return (await dealerProducts(viewer, id)).products[0] ?? null;
+}
+
+/** Everything a dealer sells: approved vendors' products and their own. */
+export async function listDealerProducts(viewer: Viewer) {
+  const [{ products, vendors }, mine] = await Promise.all([
+    dealerProducts(viewer),
+    db.dealerItem.findMany({ where: { dealerId: viewer.company.id }, orderBy: { modelKey: "asc" }, take: LIST_LIMIT }),
+  ]);
+  return { products, vendors, mine };
 }
 
 /** Dealer side: the viewer's own inventory. */
@@ -294,7 +311,8 @@ export async function listSellable(viewer: Viewer) {
     db.product.findMany({
       where: { active: true, vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
       select: {
-        id: true, modelNumber: true, modelKey: true, description: true, listPriceCents: true,
+        id: true, modelNumber: true, modelKey: true, sku: true, description: true, listPriceCents: true,
+        dealerPrices: { where: { dealerId }, select: { priceCents: true } },
         vendor: { select: { name: true } },
         stock: dealerStockSelect,
       },
@@ -306,6 +324,7 @@ export async function listSellable(viewer: Viewer) {
     ...mine.map((i) => ({
       ref: `own:${i.id}`,
       modelNumber: i.modelNumber,
+      sku: i.sku,
       description: i.description,
       priceCents: i.priceCents ?? 0,
       source: "My inventory",
@@ -315,8 +334,9 @@ export async function listSellable(viewer: Viewer) {
     ...theirs.map((p) => ({
       ref: `vendor:${p.id}`,
       modelNumber: p.modelNumber,
+      sku: p.sku,
       description: p.description,
-      priceCents: p.listPriceCents,
+      priceCents: p.dealerPrices[0]?.priceCents ?? p.listPriceCents,
       source: p.vendor.name,
       onHand: onHand.get(p.modelKey) ?? null,
       vendorStock: p.stock.map((s) => ({ warehouse: s.warehouse.name, available: s.available, onOrder: s.onOrder, eta: s.eta })),
@@ -325,19 +345,17 @@ export async function listSellable(viewer: Viewer) {
 }
 
 export const PRODUCT_PAGE = 200;
+/** The most the product lists load; they search and page in the browser, like the POS. */
+export const LIST_LIMIT = 5000;
 
-/** Vendor side: the viewer's own catalog, optionally searched. */
-export async function searchOwnProducts(viewer: Viewer, q: string) {
-  // SQLite's "contains" ignores capitals; on Postgres add mode: "insensitive".
-  const where = {
-    vendorId: viewer.company.id,
-    ...(q && { OR: [{ modelNumber: { contains: q } }, { description: { contains: q } }] }),
-  };
-  const [products, total] = await Promise.all([
-    db.product.findMany({ where, select: productFields, orderBy: { modelKey: "asc" }, take: PRODUCT_PAGE }),
-    db.product.count({ where }),
-  ]);
-  return { products, total };
+/** Vendor side: the viewer's own catalog. */
+export function listOwnProducts(viewer: Viewer) {
+  return db.product.findMany({
+    where: { vendorId: viewer.company.id },
+    select: productFields,
+    orderBy: { modelKey: "asc" },
+    take: LIST_LIMIT,
+  });
 }
 
 /** Vendor side: one of the viewer's own products, or null. */

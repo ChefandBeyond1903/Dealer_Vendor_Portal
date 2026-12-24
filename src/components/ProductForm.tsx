@@ -38,7 +38,11 @@ export function ProductForm({
         </p>
       )}
       {id && <input type="hidden" name="id" value={id} />}
-      {field("modelNumber", "Model number", true, false)}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {field("modelNumber", "Model number", true, false)}
+        {field("sku", "SKU #", false, false)}
+        {field("category", "Category", false, false)}
+      </div>
       <label className="block text-sm">
         Description
         <textarea name="description" required rows={3} defaultValue={v.description} className={input} />

@@ -111,6 +111,10 @@ Quotes and invoices follow the POS: Model #, Description, Qty, Price, Discount
 payments and balance due. Each dealer uploads a logo and writes their own fine
 print and quote terms on /settings.
 
+Products list Model #, SKU #, description, category and prices, with search and
+filters. Dealers add and edit their own products; on a vendor's product they can
+change only their selling price. CSV import accepts sku and category columns.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

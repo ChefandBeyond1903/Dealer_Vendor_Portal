@@ -22,6 +22,7 @@ enum CompanyStatus {
 }
 
 model Company {
+  dealerPrices DealerPrice[]
   id        String      @id @default(cuid())
   name      String
   // Lower-cased name, so "Acme" and "ACME" can't both sign up.
@@ -96,12 +97,15 @@ model Connection {
 }
 
 model Product {
+  dealerPrices   DealerPrice[]
   id             String     @id @default(cuid())
   vendorId       String
   vendor         Company    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   modelNumber    String
   // Lower-cased model number: one of each per vendor, whatever the capitals.
   modelKey       String
+  sku            String     @default("")
+  category       String     @default("")
   description    String
   listPriceCents Int
   mapPriceCents  Int?
@@ -239,6 +243,8 @@ model DealerItem {
   dealer      Company  @relation(fields: [dealerId], references: [id], onDelete: Cascade)
   modelNumber String
   modelKey    String
+  sku         String   @default("")
+  category    String   @default("")
   description String
   quantity    Int      @default(0)
   costCents   Int?
@@ -438,6 +444,17 @@ model CompanyLogo {
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   mime      String
   data      Bytes
+}
+
+// What one dealer sells a vendor's product for. The vendor's own prices are never touched.
+model DealerPrice {
+  dealerId   String
+  dealer     Company @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  priceCents Int
+
+  @@id([dealerId, productId])
 }
 
 model User {

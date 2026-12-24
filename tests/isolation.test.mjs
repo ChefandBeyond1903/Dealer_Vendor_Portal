@@ -176,7 +176,9 @@ try {
   check([made.description, made.active, made.specSheet.fileName], ["Edited ice maker", false, "sheet.pdf"], "vendor edits and deactivates; the spec sheet stays");
   check([(await dealerModels()).includes("NEW-1"), (await sheet(north)).status], [false, 404], "an inactive product is hidden from dealers");
 
-  const search = async (q) => (await (await get(`/vendor?q=${q}`, vendor.cookie)).text());
+  // Only what's on screen: the page also carries every row for filtering in the browser.
+  const shown = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "");
+  const search = async (q) => shown(await (await get(`/vendor?q=${q}`, vendor.cookie)).text());
   const hit = await search("ice%20maker");
   check([hit.includes("NEW-1"), hit.includes("SV-200")], [true, false], "search by description");
   check((await search("sv-2")).includes("Sample Gas Fryer"), true, "search by model number ignores capitals");
@@ -355,7 +357,7 @@ try {
   check(await rule(), null, "clearing every field removes the shipping rule");
 
   // Combined catalog. North has a 50% discount here; the rival hasn't approved North.
-  const text = async (path, who) => (await (await get(path, who.cookie)).text()).replaceAll("<!-- -->", "");
+  const text = async (path, who) => shown(await (await get(path, who.cookie)).text()).replaceAll("<!-- -->", "");
   await db.product.create({ data: { vendorId: rivalId, modelNumber: "RIVAL-9", modelKey: "rival-9", description: "Rival item", listPriceCents: 100 } });
   let cat = await text("/dealer/catalog", north);
   check(
@@ -391,6 +393,28 @@ try {
   check((await text("/dealer/inventory?q=mixer", north)).includes("MY-1"), true, "dealer searches their inventory");
   await press("/dealer/inventory", north.cookie, ['name="itemId"', `value="${mine[0].id}"`]);
   check(await db.dealerItem.count({ where: { dealerId: north.id } }), 0, "dealer deletes from their inventory");
+
+  // ---- A dealer can change only the selling price of a vendor's product ----
+  const listed = await db.product.findFirst({ where: { modelKey: "sv-200", vendorId: vendor.id } });
+  const listedPath = `/dealer/catalog/${listed.id}`;
+  const priceForm = (await text(listedPath, north)).match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*name="priceCents"[\s\S]*?<\/form>/)[0];
+  check([priceForm.includes('name="description"'), priceForm.includes('name="listPriceCents"')], [false, false], "a vendor's product only offers the selling price");
+  await post(listedPath, north.cookie, priceForm, { priceCents: "2222", description: "Hijacked", listPriceCents: "1" });
+  const after = await db.product.findUnique({ where: { id: listed.id } });
+  check([after.description, after.listPriceCents], [listed.description, listed.listPriceCents], "and the vendor's product is untouched");
+  check((await text("/dealer/catalog?q=sv-200", north)).includes("$2,222.00"), true, "the dealer's selling price shows in Products");
+  check((await text("/dealer/quotes/new", north)).length > 0 && (await (await get("/dealer/quotes/new", north.cookie)).text()).includes("222200"), true, "and is the price offered on a quote");
+  const sellingPrices = async () => (await db.dealerPrice.findMany({ orderBy: { priceCents: "desc" } })).map((p) => [p.dealerId, p.priceCents]);
+  const southAccess = (status) => db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: south.id }, data: { status } });
+  await post(listedPath, south.cookie, priceForm, { priceCents: "1500" });
+  check(await sellingPrices(), [[north.id, 222200], [south.id, 150000]], "each dealer has a selling price of their own");
+  check((await text("/dealer/catalog?q=sv-200", south)).includes("$2,222.00"), false, "and doesn't see another dealer's");
+  await southAccess("DECLINED");
+  await post(listedPath, south.cookie, priceForm, { priceCents: "1" });
+  await post(listedPath, rival.cookie, priceForm, { priceCents: "1" });
+  check(await sellingPrices(), [[north.id, 222200], [south.id, 150000]], "nobody unapproved can set a price on it");
+  check((await get(listedPath, south.cookie)).status, 404, "an unapproved dealer can't open it");
+  await southAccess("APPROVED");
 
   // ---- Purchase orders ----
   // North pays 50% of list here: SV-200 costs 449.50, SV-300 107.50. South pays list.

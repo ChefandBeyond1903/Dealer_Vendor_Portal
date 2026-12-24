@@ -12,6 +12,7 @@ import { TERMS_DAYS, termsLabel } from "@/lib/terms";
 type Choice = {
   ref: string;
   modelNumber: string;
+  sku: string;
   description: string;
   priceCents: number;
   source: string;
@@ -112,7 +113,7 @@ export function DocumentBuilder({
   const matches = (text: string, field: "model" | "description") => {
     const needle = text.trim().toLowerCase();
     if (!needle) return [];
-    return choices.filter((c) => (field === "model" ? c.modelNumber : `${c.description} ${c.modelNumber}`).toLowerCase().includes(needle)).slice(0, 12);
+    return choices.filter((c) => (field === "model" ? `${c.modelNumber} ${c.sku}` : `${c.description} ${c.modelNumber} ${c.sku}`).toLowerCase().includes(needle)).slice(0, 12);
   };
 
   // Lines with a product chosen are the ones sent, numbered from 0.

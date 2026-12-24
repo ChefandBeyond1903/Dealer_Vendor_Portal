@@ -36,6 +36,8 @@ function optionalSize(label: string) {
 
 export const productFields = {
   modelNumber: z.string().trim().min(1, "Enter a model number.").max(60, "Model number is too long."),
+  sku: z.string().trim().max(60, "SKU is too long.").default(""),
+  category: z.string().trim().max(60, "Category is too long.").default(""),
   description: z.string().trim().min(1, "Enter a description.").max(2000, "Description is too long."),
   listPriceCents: money("List price"),
   mapPriceCents: optionalMoney("MAP price"),

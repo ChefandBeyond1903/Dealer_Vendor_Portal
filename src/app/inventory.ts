@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireCompanyType } from "@/lib/dal";
+import { getCatalogProduct, requireCompanyType } from "@/lib/dal";
 import { optionalMoney, productFields } from "@/lib/productInput";
 
 /* A dealer's own inventory. The dealer id always comes from the session. */
@@ -15,6 +15,8 @@ export type ItemState = { error?: string; values?: Record<string, string> };
 const itemSchema = z.object({
   modelNumber: productFields.modelNumber,
   description: productFields.description,
+  sku: productFields.sku,
+  category: productFields.category,
   quantity: z
     .string()
     .trim()
@@ -48,12 +50,38 @@ export async function saveItem(_: ItemState, form: FormData): Promise<ItemState>
     }
     throw err;
   }
-  revalidatePath("/dealer/inventory");
-  redirect("/dealer/inventory");
+  revalidatePath("/dealer", "layout");
+  redirect("/dealer/catalog");
 }
 
 export async function deleteItem(form: FormData): Promise<void> {
   const viewer = await requireCompanyType("DEALER");
   await db.dealerItem.deleteMany({ where: { id: String(form.get("itemId") ?? ""), dealerId: viewer.company.id } });
   revalidatePath("/dealer/inventory");
+}
+
+/**
+ * The only thing a dealer can change about a vendor's product: what they sell it
+ * for. Blank goes back to the list price.
+ */
+export async function saveSellingPrice(_: ItemState, form: FormData): Promise<ItemState> {
+  const viewer = await requireCompanyType("DEALER");
+  const dealerId = viewer.company.id;
+  const typed = { priceCents: String(form.get("priceCents") ?? "") };
+  const price = optionalMoney("Selling price").safeParse(typed.priceCents);
+  if (!price.success) return { error: price.error.issues[0].message, values: typed };
+  // Only a product this dealer is allowed to see.
+  const product = await getCatalogProduct(viewer, String(form.get("productId") ?? ""));
+  if (!product) return { error: "That product is no longer available to you.", values: typed };
+
+  const key = { dealerId, productId: product.id };
+  await db.$transaction([
+    price.data == null
+      ? db.dealerPrice.deleteMany({ where: key })
+      : db.dealerPrice.upsert({ where: { dealerId_productId: key }, create: { ...key, priceCents: price.data }, update: { priceCents: price.data } }),
+    // Stock of it already on hand sells for the same.
+    db.dealerItem.updateMany({ where: { dealerId, modelKey: product.modelNumber.toLowerCase() }, data: { priceCents: price.data } }),
+  ]);
+  revalidatePath("/dealer", "layout");
+  redirect("/dealer/catalog");
 }

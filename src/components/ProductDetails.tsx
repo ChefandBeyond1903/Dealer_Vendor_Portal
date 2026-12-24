@@ -3,6 +3,7 @@ import { formatMoney } from "@/lib/money";
 type Product = {
   id: string;
   modelNumber: string;
+  sku?: string;
   description: string;
   listPriceCents: number;
   mapPriceCents: number | null;
@@ -33,6 +34,7 @@ export function ProductDetails({ product: p, showStatus }: { product: Product; s
     <div className="min-w-0 flex-1 basis-64 break-words">
       <p>
         <span className="font-medium">{p.modelNumber}</span>
+        {p.sku && <span className="ml-2 text-zinc-500">SKU {p.sku}</span>}
         {showStatus && !p.active && (
           <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-xs">Inactive</span>
         )}

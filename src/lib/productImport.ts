@@ -9,6 +9,8 @@ type Field = keyof ProductValues | "active";
 const HEADERS: Record<string, Field> = {
   modelnumber: "modelNumber", model: "modelNumber", modelno: "modelNumber",
   description: "description",
+  sku: "sku", skunumber: "sku", skuno: "sku",
+  category: "category",
   listprice: "listPriceCents", list: "listPriceCents",
   mapprice: "mapPriceCents", map: "mapPriceCents",
   umrp: "umrpCents", umrpprice: "umrpCents",

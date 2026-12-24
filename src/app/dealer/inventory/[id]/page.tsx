@@ -16,6 +16,8 @@ export default async function EditItemPage({ params }: { params: Promise<{ id: s
           id={item.id}
           initial={{
             modelNumber: item.modelNumber,
+            sku: item.sku,
+            category: item.category,
             description: item.description,
             quantity: String(item.quantity),
             costCents: money(item.costCents),

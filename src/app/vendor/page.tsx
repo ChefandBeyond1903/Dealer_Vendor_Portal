@@ -56,6 +56,9 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
           <Link href="/vendor/pricing" className={button}>
             Dealer pricing
           </Link>
+          <Link href="/vendor/shipping" className={button}>
+            Shipping
+          </Link>
           <Link href="/vendor/warehouses" className={button}>
             Warehouses
           </Link>

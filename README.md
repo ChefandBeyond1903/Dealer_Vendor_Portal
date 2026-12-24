@@ -49,6 +49,14 @@ group (one per vendor) and, if wanted, their own discount off list, which
 overrides the group's. Net cost is calculated on the server; dealers never
 receive discounts, group names or anyone else's prices.
 
+## Shipping
+
+On /vendor/shipping a vendor chooses whether shipping goes by order quantity or
+order amount (at the dealer's net cost), sets flat charges from each level and an
+optional free freight level. Dealers enter quantities on a vendor's product page
+to see estimated shipping and what is left to reach free freight. It's an
+estimate only; there is no ordering yet.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

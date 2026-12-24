@@ -312,6 +312,46 @@ try {
   await press("/vendor/pricing", vendor.cookie, [`value="${gold.id}"`, "Delete group"]);
   check([(await link(north)).groupId, (await prices(north))["SV-100"]], [null, 219900], "deleting a group removes its discount");
 
+  // Shipping. North pays list here: SV-100 is 2199.00, SV-300 is 215.00.
+  const setShipping = (who, values) => press("/vendor/shipping", who.cookie, ['name="freeFrom"'], values);
+  const estimate = async (who, quantities) => {
+    const html = await (await page(who)).text();
+    const form = [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes('name="qty_'));
+    const ids = Object.fromEntries((await db.product.findMany({ where: { vendorId: vendor.id } })).map((p) => [p.modelNumber, p.id]));
+    const fields = Object.fromEntries(Object.entries(quantities).map(([m, n]) => ["qty_" + ids[m], n]));
+    const res = await post(`/dealer/vendors/${vendor.id}`, who.cookie, form, fields);
+    return (await res.text()).match(/data-estimate="([^"]*)"/)?.[1].replaceAll("&quot;", '"');
+  };
+  const result = async (...args) => JSON.parse((await estimate(...args)) ?? "null");
+
+  await setShipping(vendor, { basis: "AMOUNT", freeFrom: "3000", from0: "0", cost0: "150", from1: "1000", cost1: "95.50" });
+  const rule = () => db.shippingRule.findUnique({ where: { vendorId: vendor.id }, include: { rates: { orderBy: { minimum: "asc" } } } });
+  check([(await rule()).freeFrom, (await rule()).rates.map((r) => [r.minimum, r.costCents])], [300000, [[0, 15000], [100000, 9550]]], "vendor saves rates by order amount");
+  await setShipping(vendor, { basis: "AMOUNT", freeFrom: "", from0: "500", cost0: "20" });
+  check((await rule()).rates.length, 2, "rates that don't start at zero are refused");
+
+  let e = await result(north, { "SV-300": "2" });
+  check([e.quantity, e.subtotalCents, e.shippingCents, e.remaining], [2, 43000, 15000, 257000], "estimate: first rate, and the amount left for free freight");
+  e = await result(north, { "SV-100": "1" });
+  check([e.shippingCents, e.remaining], [9550, 80100], "estimate: a higher order gets the lower rate");
+  e = await result(north, { "SV-100": "1", "SV-300": "4" });
+  check([e.subtotalCents, e.shippingCents, e.remaining], [305900, 0, 0], "estimate: free freight once the amount is reached");
+
+  await setShipping(vendor, { basis: "QUANTITY", freeFrom: "10", from0: "1", cost0: "40", from1: "5", cost1: "25" });
+  e = await result(north, { "SV-300": "3", "SV-200": "3" });
+  check([e.quantity, e.shippingCents, e.remaining], [6, 2500, 4], "estimate by quantity: units left for free freight");
+
+  await assign(northLink, "", "50");
+  e = await result(north, { "SV-300": "2" });
+  check(e.subtotalCents, 21500, "the estimate is priced at the dealer's net cost, on the server");
+  check(await estimate(north, { "SV-300": "-4" }), undefined, "a bad quantity gets no estimate");
+
+  await setShipping(rival, { basis: "AMOUNT", freeFrom: "1" });
+  check((await rule()).basis, "QUANTITY", "another vendor's settings don't touch this one");
+  check((await get("/vendor/shipping", north.cookie)).headers.get("location"), "/dealer", "a dealer can't open shipping settings");
+  await setShipping(vendor, { basis: "QUANTITY", freeFrom: "", from0: "", cost0: "", from1: "", cost1: "" });
+  check(await rule(), null, "clearing every field removes the shipping rule");
+
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");
   check((await link(south)).discountBps, null, "removing a dealer forgets their discount");

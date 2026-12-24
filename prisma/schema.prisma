@@ -28,6 +28,7 @@ model Company {
   warehouses    Warehouse[]
   stockChanges  StockChange[]
   buyingGroups  BuyingGroup[]
+  shippingRule  ShippingRule?
 }
 
 enum ConnectionStatus {
@@ -163,6 +164,32 @@ model BuyingGroup {
   dealers     Connection[]
 
   @@unique([vendorId, nameKey])
+}
+
+enum ShippingBasis {
+  QUANTITY
+  AMOUNT
+}
+
+// One per vendor. "Basis units" are items for QUANTITY and cents for AMOUNT.
+model ShippingRule {
+  vendorId String         @id
+  vendor   Company        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  basis    ShippingBasis
+  // Free freight from this much, in basis units. Null means never free.
+  freeFrom Int?
+  rates    ShippingRate[]
+}
+
+model ShippingRate {
+  id        String       @id @default(cuid())
+  vendorId  String
+  rule      ShippingRule @relation(fields: [vendorId], references: [vendorId], onDelete: Cascade)
+  // The flat charge for an order of at least this much, in basis units.
+  minimum   Int
+  costCents Int
+
+  @@unique([vendorId, minimum])
 }
 
 model User {

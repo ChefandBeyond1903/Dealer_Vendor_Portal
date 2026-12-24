@@ -70,6 +70,17 @@ const productFields = {
   specSheet: { select: { fileName: true } },
 } as const;
 
+const shippingFields = {
+  basis: true,
+  freeFrom: true,
+  rates: { select: { minimum: true, costCents: true }, orderBy: { minimum: "asc" } },
+} as const;
+
+/** Vendor side: the viewer's own shipping settings. */
+export function getOwnShipping(viewer: Viewer) {
+  return db.shippingRule.findUnique({ where: { vendorId: viewer.company.id }, select: shippingFields });
+}
+
 export const PRODUCT_PAGE = 200;
 
 /** Vendor side: the viewer's own catalog, optionally searched. */
@@ -142,6 +153,7 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
     select: {
       id: true,
       name: true,
+      shippingRule: { select: shippingFields },
       // Only this dealer's row, used here to price and then dropped.
       dealerLinks: {
         where: { dealerId: viewer.company.id },

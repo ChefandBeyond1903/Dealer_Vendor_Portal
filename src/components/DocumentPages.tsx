@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Portal } from "@/components/Portal";
 import { DocumentBuilder } from "@/components/DocumentBuilder";
+import { DocumentTable } from "@/components/DocumentTable";
 import { ConvertButton, PaymentForm } from "@/components/SalesForms";
 import { getDocument, getInvoiceSettings, listCustomers, listDocuments, listSellable, requireCompanyType } from "@/lib/dal";
 import { documentName, documentPath, lineNet } from "@/lib/documents";
@@ -15,42 +16,29 @@ type Kind = "QUOTE" | "INVOICE";
 
 const card = "rounded-lg border border-zinc-200 bg-white p-4";
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" });
+const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" });
 const listPath = (kind: Kind) => (kind === "QUOTE" ? "/dealer/quotes" : "/dealer/invoices");
 
 export async function DocumentList({ kind }: { kind: Kind }) {
   const viewer = await requireCompanyType("DEALER");
   const docs = await listDocuments(viewer, kind);
-  const title = kind === "QUOTE" ? "Quotes" : "Invoices";
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>
-      <section className={card}>
-        <div className="mb-2 flex items-center">
-          <h2 className="mr-auto font-semibold">{title}</h2>
-          <Link href={`${listPath(kind)}/new`} className="rounded-md bg-indigo-600 px-3 py-1 text-sm font-medium text-white">
-            New {kind === "QUOTE" ? "quote" : "invoice"}
-          </Link>
-        </div>
-        {docs.length === 0 && <p className="text-sm text-zinc-500">No {title.toLowerCase()} yet.</p>}
-        <ul className="divide-y divide-zinc-100 text-sm">
-          {docs.map((d) => (
-            <li key={d.id} className="py-2">
-              <Link href={documentPath(kind, d.id)} className="flex flex-wrap gap-x-3">
-                <span className="font-medium text-indigo-600 underline">{documentName(d)}</span>
-                <span>{d.customerName}</span>
-                <span className="text-zinc-500">{day.format(d.createdAt)}</span>
-                {d.invoice && <span className="text-green-700">Invoiced</span>}
-                {kind === "INVOICE" &&
-                  (d.amountPaidCents >= d.totalCents ? (
-                    <span className="text-green-700">Paid</span>
-                  ) : (
-                    <span className="text-amber-700">Owes {formatMoney(d.totalCents - d.amountPaidCents)}</span>
-                  ))}
-                <span className="ml-auto">{formatMoney(d.totalCents)}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <DocumentTable
+        kind={kind}
+        today={businessDay()}
+        rows={docs.map((d) => ({
+          id: d.id,
+          number: d.number,
+          date: d.invoiceDate || isoDay.format(d.createdAt),
+          due: d.dueDate,
+          customer: d.customerCompany || d.customerName,
+          search: [d.customerName, d.customerCompany, d.customerPhone, d.customerEmail].join(" "),
+          totalCents: d.totalCents,
+          paidCents: d.amountPaidCents,
+          converted: !!d.invoice,
+        }))}
+      />
     </Portal>
   );
 }

@@ -267,7 +267,7 @@ export function listDocuments(viewer: Viewer, kind: "QUOTE" | "INVOICE") {
     where: { dealerId: viewer.company.id, kind },
     include: { invoice: { select: { id: true, number: true } } },
     orderBy: { number: "desc" },
-    take: PRODUCT_PAGE,
+    take: 500,
   });
 }
 

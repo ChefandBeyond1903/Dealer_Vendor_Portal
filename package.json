@@ -9,6 +9,7 @@
     "lint": "eslint",
     "postinstall": "prisma generate",
     "db:setup": "prisma db push && tsx prisma/seed.ts",
+    "create-admin": "tsx prisma/create-admin.ts",
     "test": "node tests/isolation.test.mjs"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { homeFor } from "@/lib/dal";
+// New companies wait for an admin; nothing but the waiting page is open to them.
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { createSession, destroySession } from "@/lib/session";
 
@@ -54,7 +55,7 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
     throw err;
   }
   await createSession(userId);
-  redirect(homeFor(d.companyType));
+  redirect("/pending");
 }
 
 // Slows password guessing. Kept in memory, so it is per server instance.
@@ -76,7 +77,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
 
   const user = await db.user.findUnique({
     where: { email: parsed.data.email },
-    include: { company: { select: { type: true } } },
+    include: { company: { select: { type: true, status: true } } },
   });
   const ok = await verifyPassword(parsed.data.password, user?.passwordHash ?? (await decoy));
   if (!user || !ok) {
@@ -86,7 +87,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   }
   failures.delete(parsed.data.email);
   await createSession(user.id);
-  redirect(homeFor(user.company.type));
+  redirect(user.company.status === "APPROVED" ? homeFor(user.company.type) : "/pending");
 }
 
 export async function logout(): Promise<void> {

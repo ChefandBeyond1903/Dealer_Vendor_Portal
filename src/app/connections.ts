@@ -14,7 +14,7 @@ import { requireCompanyType } from "@/lib/dal";
 export async function requestAccess(form: FormData): Promise<void> {
   const viewer = await requireCompanyType("DEALER");
   const vendorId = String(form.get("vendorId") ?? "");
-  const vendor = await db.company.findFirst({ where: { id: vendorId, type: "VENDOR" }, select: { id: true } });
+  const vendor = await db.company.findFirst({ where: { id: vendorId, type: "VENDOR", status: "APPROVED" }, select: { id: true } });
   if (!vendor) return;
   const key = { vendorId_dealerId: { vendorId, dealerId: viewer.company.id } };
   const existing = await db.connection.findUnique({ where: key });

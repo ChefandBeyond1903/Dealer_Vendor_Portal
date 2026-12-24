@@ -13,10 +13,11 @@ npm run dev        # http://localhost:3000
 
 ## Sample logins (local only)
 
-Password for all three: `Portal-demo-2026`
+Password for all of them: `Portal-demo-2026`
 
 | Email | Company | Lands on |
 | --- | --- | --- |
+| admin@example.com | Portal Admin | /admin |
 | vendor@example.com | Sample Vendor Co | /vendor |
 | dealer1@example.com | North Dealer | /dealer |
 | dealer2@example.com | South Dealer | /dealer |
@@ -91,6 +92,19 @@ optional tax %. A quote becomes an invoice in one click. An invoice takes the
 quantities out of the dealer's inventory where the model number is in it (and is
 refused if there isn't enough); other lines don't touch inventory. Both download
 as PDF. Vendors can't see any of it, and PDFs never show the dealer's cost.
+
+## Admin and account approval
+
+New sign-ups wait on /pending until an admin approves them on /admin, and an admin
+can remove a company's access at any time; it takes effect on their next click.
+Companies keep their details on /settings (dealer details print on PDFs). The
+admin sees account information only, not prices, stock or orders.
+
+Admins can't sign up. Create one with:
+
+```sh
+ADMIN_EMAIL=you@yourcompany.com ADMIN_NAME="Your Name" ADMIN_PASSWORD='long password' npm run create-admin
+```
 
 ## Keeping companies apart
 

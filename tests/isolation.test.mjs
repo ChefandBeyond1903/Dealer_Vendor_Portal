@@ -124,6 +124,7 @@ try {
   // Nor can a different vendor, even with the right request id.
   const stamp2 = Date.now();
   const rival = await submit("/signup", { name: "Rival", companyName: `Rival ${stamp2}`, companyType: "VENDOR", email: `rival${stamp2}@example.com`, password });
+  await db.company.update({ where: { nameKey: `rival ${stamp2}` }, data: { status: "APPROVED" } });
   await post("/vendor", rival.cookie, approveForm, {});
   check((await link(south)).status, "PENDING", "another vendor can't approve someone else's request");
 
@@ -699,8 +700,53 @@ try {
   check([taken.cookie, taken.body.includes("already registered")], [undefined, true], "can't join a company by typing its name");
 
   const fresh = await submit("/signup", { name: "New Person", companyName: `Test Co ${stamp}`, companyType: "VENDOR", email: `new${stamp}@example.com`, password });
-  check(fresh.location, "/vendor", "sign-up creates a vendor and lands on /vendor");
+  check(fresh.location, "/pending", "a new sign-up waits for approval");
+  check((await get("/api/company", fresh.cookie)).status, 401, "a waiting account can't use the API");
+  for (const path of ["/vendor", "/vendor/products/new", "/vendor/orders"]) {
+    check((await get(path, fresh.cookie)).headers.get("location"), "/pending", `a waiting account can't open ${path}`);
+  }
+
+  // ---- Admin approval and settings ----
+  const boss = await submit("/login", { email: "admin@example.com", password });
+  check(boss.location, "/admin", "the admin lands on /admin");
+  check([(await get("/admin", vendor.cookie)).headers.get("location"), (await get("/admin", north.cookie)).headers.get("location"), (await get("/admin")).headers.get("location")], ["/vendor", "/dealer", "/login"], "only an admin can open the admin page");
+  check((await get("/vendor", boss.cookie)).headers.get("location"), "/admin", "the admin isn't a vendor");
+  const sneaky = await submit("/signup", { name: "Sneaky", companyName: `Sneaky ${stamp}`, companyType: "ADMIN", email: `sneaky${stamp}@example.com`, password });
+  check([sneaky.cookie, await db.company.count({ where: { type: "ADMIN" } })], [undefined, 1], "nobody can sign up as an admin");
+
+  // A waiting company can enter its information for the admin to review.
+  const info = { name: `Test Co ${stamp}`, contactName: "Pat", phone: "615-555-0111", email: "office@test.example", address: "5 Dock Rd", city: "Nashville", state: "TN", zip: "37201", website: "", taxId: "12-3456789" };
+  await press("/settings", fresh.cookie, ['name="taxId"'], info);
+  const company = () => db.company.findUnique({ where: { nameKey: `test co ${stamp}` } });
+  check([(await company()).phone, (await company()).taxId, (await company()).status], ["615-555-0111", "12-3456789", "PENDING"], "settings are saved and don't approve anything");
+  await press("/settings", fresh.cookie, ['name="taxId"'], { ...info, name: "north dealer" });
+  check(!!(await company()), true, "a company can't rename itself to another's name");
+
+  const adminForm = async (id, decision) =>
+    formsIn(await (await get("/admin", boss.cookie)).text()).find((x) => x.includes(`value="${id}"`) && x.includes(`value="${decision}"`));
+  const decideAccount = async (id, decision, who = boss) => post("/admin", who.cookie, await adminForm(id, decision), {});
+  const freshId = (await company()).id;
+  check((await text("/admin", boss)).includes("12-3456789"), true, "the admin sees the information entered");
+  await decideAccount(freshId, "APPROVED", vendor);
+  check((await company()).status, "PENDING", "a non-admin can't approve an account");
+  await decideAccount(freshId, "APPROVED");
+  check([(await company()).status, (await get("/vendor", fresh.cookie)).status], ["APPROVED", 200], "the admin approves, and the account can get in");
   check((await (await get("/api/company", fresh.cookie)).json()).people.length, 1, "the new company starts with only its creator");
+
+  // Removing access takes effect at once, on both sides.
+  await db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: north.id }, data: { status: "APPROVED" } });
+  check((await catalog(north)).status, 200, "north can see the vendor before");
+  await decideAccount(vendor.id, "BLOCKED");
+  check([(await get("/vendor", vendor.cookie)).headers.get("location"), (await get("/api/company", vendor.cookie)).status], ["/pending", 401], "a blocked company is locked out of its open session");
+  check([(await catalog(north)).status, (await text("/dealer/catalog", north)).includes("SV-200"), (await text("/dealer", north)).includes("Sample Vendor Co")], [404, false, false], "dealers no longer see a blocked vendor");
+  await decideAccount(vendor.id, "APPROVED");
+  check((await catalog(north)).status, 200, "restoring access brings it back");
+
+  await press("/settings", north.cookie, ['name="taxId"'], { ...info, name: "North Dealer", address: "77 Dealer Way", phone: "931-555-0199" });
+  const aQuote = await db.document.findFirst({ where: { dealerId: north.id, kind: "QUOTE" } });
+  const printed = pdfText(Buffer.from(await (await get(`/api/documents/${aQuote.id}/pdf`, north.cookie)).arrayBuffer()));
+  check([printed.includes("77 Dealer Way"), printed.includes("931-555-0199")], [true, true], "the dealer's information prints on their PDFs");
+  await db.company.delete({ where: { nameKey: `sneaky ${stamp}` } }).catch(() => {});
   await db.user.delete({ where: { email: `new${stamp}@example.com` } });
   await db.company.delete({ where: { nameKey: `test co ${stamp}` } });
 

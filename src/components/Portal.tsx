@@ -22,11 +22,16 @@ export async function Portal({
         <span className="text-sm text-zinc-500">
           {viewer.company.name} · {viewer.name}
         </span>
-        <form action={logout} className="ml-auto">
+        {viewer.company.type !== "ADMIN" && (
+          <Link href="/settings" className="ml-auto text-sm text-indigo-600 underline">
+            Settings
+          </Link>
+        )}
+        <form action={logout} className={viewer.company.type === "ADMIN" ? "ml-auto" : ""}>
           <button className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm">Sign out</button>
         </form>
       </header>
-      {viewer.company.type === "DEALER" && (
+      {viewer.company.type === "DEALER" && viewer.company.status === "APPROVED" && (
         <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-zinc-200 bg-white px-4 py-2 text-sm text-indigo-600">
           <Link href="/dealer">Vendors</Link>
           <Link href="/dealer/catalog">Catalog</Link>

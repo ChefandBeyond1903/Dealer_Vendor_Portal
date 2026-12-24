@@ -6,6 +6,7 @@ const db = new PrismaClient();
 export const SAMPLE_PASSWORD = "Portal-demo-2026";
 
 const samples: { company: string; type: CompanyType; name: string; email: string }[] = [
+  { company: "Portal Admin", type: "ADMIN", name: "Ada Admin", email: "admin@example.com" },
   { company: "Sample Vendor Co", type: "VENDOR", name: "Vera Vendor", email: "vendor@example.com" },
   { company: "North Dealer", type: "DEALER", name: "Nora North", email: "dealer1@example.com" },
   { company: "South Dealer", type: "DEALER", name: "Sam South", email: "dealer2@example.com" },
@@ -18,7 +19,7 @@ async function main() {
     const company = await db.company.upsert({
       where: { nameKey: s.company.toLowerCase() },
       update: {},
-      create: { name: s.company, nameKey: s.company.toLowerCase(), type: s.type },
+      create: { name: s.company, nameKey: s.company.toLowerCase(), type: s.type, status: "APPROVED" },
     });
     await db.user.upsert({
       where: { email: s.email },

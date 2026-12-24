@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { getViewer, homeFor } from "@/lib/dal";
+import { getAccount, landingFor } from "@/lib/dal";
 
 export default async function Home() {
-  const viewer = await getViewer();
-  redirect(viewer ? homeFor(viewer.company.type) : "/login");
+  const viewer = await getAccount();
+  redirect(viewer ? landingFor(viewer) : "/login");
 }

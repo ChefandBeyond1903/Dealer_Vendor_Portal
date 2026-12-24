@@ -113,7 +113,7 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
           source === "own"
             ? await tx.dealerItem.findFirst({ where: { id, dealerId } })
             : await tx.product.findFirst({
-                where: { id, active: true, vendor: { dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
+                where: { id, active: true, vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
               });
         if (!product) throw new Refused("A product on this document is no longer available.");
         lines.push({

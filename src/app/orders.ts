@@ -58,7 +58,7 @@ export async function placeOrder(_: OrderState, form: FormData): Promise<OrderSt
       const vendorId = existing?.vendorId ?? d.vendorId;
 
       const link = await tx.connection.findFirst({
-        where: { dealerId, vendorId, status: "APPROVED" },
+        where: { dealerId, vendorId, status: "APPROVED", vendor: { status: "APPROVED" } },
         select: { discountBps: true, group: { select: { discountBps: true } } },
       });
       if (!link) throw new Refused("This vendor no longer has you approved.");

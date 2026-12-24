@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import type { CompanyType } from "@prisma/client";
+import type { CompanyStatus, CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
@@ -18,12 +18,21 @@ export type Viewer = {
   id: string;
   name: string;
   email: string;
-  company: { id: string; name: string; type: CompanyType };
+  company: { id: string; name: string; type: CompanyType; status: CompanyStatus };
 };
 
-export const homeFor = (type: CompanyType) => (type === "VENDOR" ? "/vendor" : "/dealer");
+const HOMES = { VENDOR: "/vendor", DEALER: "/dealer", ADMIN: "/admin" } as const;
 
-export const getViewer = cache(async (): Promise<Viewer | null> => {
+export const homeFor = (type: CompanyType) => HOMES[type];
+
+/** Where a signed-in account belongs, approved or not. */
+export const landingFor = (v: Viewer) => (v.company.status === "APPROVED" ? homeFor(v.company.type) : "/pending");
+
+/**
+ * Whoever is signed in, whether or not their company is approved. Only for the
+ * waiting and settings pages — everything else uses getViewer.
+ */
+export const getAccount = cache(async (): Promise<Viewer | null> => {
   const id = await sessionUserId();
   if (!id) return null;
   return db.user.findUnique({
@@ -32,15 +41,21 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
       id: true,
       name: true,
       email: true,
-      company: { select: { id: true, name: true, type: true } },
+      company: { select: { id: true, name: true, type: true, status: true } },
     },
   });
 });
 
+/** The signed-in user of an APPROVED company, or null. Checked on every request. */
+export async function getViewer(): Promise<Viewer | null> {
+  const account = await getAccount();
+  return account?.company.status === "APPROVED" ? account : null;
+}
+
 /** For pages: signed in AND the right kind of company, or redirected away. */
 export async function requireCompanyType(type: CompanyType): Promise<Viewer> {
   const viewer = await getViewer();
-  if (!viewer) redirect("/login");
+  if (!viewer) redirect((await getAccount()) ? "/pending" : "/login");
   if (viewer.company.type !== type) redirect(homeFor(viewer.company.type));
   return viewer;
 }
@@ -48,7 +63,7 @@ export async function requireCompanyType(type: CompanyType): Promise<Viewer> {
 /** Vendor side: every dealer that has asked this vendor for access. */
 export function listDealerRequests(viewer: Viewer) {
   return db.connection.findMany({
-    where: { vendorId: viewer.company.id },
+    where: { vendorId: viewer.company.id, dealer: { status: "APPROVED" } },
     // Only the dealer's name crosses over — never its people or other data.
     select: { id: true, status: true, dealer: { select: { name: true } } },
     orderBy: { requestedAt: "asc" },
@@ -99,7 +114,7 @@ export async function searchCatalog(viewer: Viewer, { q, vendorId, page }: { q: 
   const links =
     viewer.company.type === "DEALER"
       ? await db.connection.findMany({
-          where: { dealerId: viewer.company.id, status: "APPROVED" },
+          where: { dealerId: viewer.company.id, status: "APPROVED", vendor: { status: "APPROVED" } },
           orderBy: { vendor: { nameKey: "asc" } },
           select: {
             vendorId: true,
@@ -184,7 +199,7 @@ export async function getOrderForm(viewer: Viewer, vendorId: string) {
 /** Dealer side: vendors this dealer can order from. */
 export function listApprovedVendors(viewer: Viewer) {
   return db.company.findMany({
-    where: { type: "VENDOR", dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
+    where: { type: "VENDOR", status: "APPROVED", dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
     orderBy: { nameKey: "asc" },
     select: { id: true, name: true },
   });
@@ -276,7 +291,7 @@ export async function listSellable(viewer: Viewer) {
   const [mine, theirs] = await Promise.all([
     db.dealerItem.findMany({ where: { dealerId }, orderBy: { modelKey: "asc" } }),
     db.product.findMany({
-      where: { active: true, vendor: { dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
+      where: { active: true, vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
       select: { id: true, modelNumber: true, modelKey: true, description: true, listPriceCents: true, vendor: { select: { name: true } } },
       orderBy: { modelKey: "asc" },
     }),
@@ -336,7 +351,7 @@ export function getSpecSheet(viewer: Viewer, productId: string) {
           ? { vendorId: viewer.company.id }
           : {
               active: true,
-              vendor: { dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
+              vendor: { status: "APPROVED", dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
             },
     },
   });
@@ -348,7 +363,7 @@ export function getSpecSheet(viewer: Viewer, productId: string) {
  */
 export async function listVendorsFor(viewer: Viewer) {
   const vendors = await db.company.findMany({
-    where: { type: "VENDOR" },
+    where: { type: "VENDOR", status: "APPROVED" },
     select: {
       id: true,
       name: true,
@@ -369,6 +384,7 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
     where: {
       id: vendorId,
       type: "VENDOR",
+      status: "APPROVED",
       dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } },
     },
     select: {
@@ -418,7 +434,7 @@ export function listBuyingGroups(viewer: Viewer) {
 /** Vendor side: the discount settings of each approved dealer. */
 export function listDealerPricing(viewer: Viewer) {
   return db.connection.findMany({
-    where: { vendorId: viewer.company.id, status: "APPROVED" },
+    where: { vendorId: viewer.company.id, status: "APPROVED", dealer: { status: "APPROVED" } },
     orderBy: { dealer: { nameKey: "asc" } },
     select: {
       id: true,
@@ -490,5 +506,34 @@ export function listColleagues(viewer: Viewer) {
     where: { companyId: viewer.company.id },
     select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
+  });
+}
+
+/** The viewer's own company information. */
+export function getCompanyProfile(viewer: Viewer) {
+  return db.company.findUniqueOrThrow({
+    where: { id: viewer.company.id },
+    select: {
+      name: true, contactName: true, phone: true, email: true, address: true,
+      city: true, state: true, zip: true, website: true, taxId: true,
+    },
+  });
+}
+
+/**
+ * Admin only: the accounts themselves — who they are and whether they may sign
+ * in. Deliberately no prices, stock, orders or other business data.
+ */
+export function listAccounts(viewer: Viewer) {
+  if (viewer.company.type !== "ADMIN") return Promise.resolve([]);
+  return db.company.findMany({
+    where: { type: { not: "ADMIN" } },
+    orderBy: [{ nameKey: "asc" }],
+    select: {
+      id: true, name: true, type: true, status: true, createdAt: true,
+      contactName: true, phone: true, email: true, address: true, city: true,
+      state: true, zip: true, website: true, taxId: true,
+      users: { select: { id: true, name: true, email: true } },
+    },
   });
 }

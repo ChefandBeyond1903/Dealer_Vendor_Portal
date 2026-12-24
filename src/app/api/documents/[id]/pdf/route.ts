@@ -1,4 +1,4 @@
-import { getDocument, getViewer } from "@/lib/dal";
+import { getCompanyProfile, getDocument, getViewer } from "@/lib/dal";
 import { documentPdf } from "@/lib/documentPdf";
 
 /** A dealer's own quote or invoice as a PDF download. Anyone else gets a 404. */
@@ -8,7 +8,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const doc = await getDocument(viewer, (await params).id);
   if (!doc) return Response.json({ error: "Not found" }, { status: 404 });
   const file = `${doc.kind === "QUOTE" ? "Quote" : "Invoice"}-${doc.number}.pdf`;
-  return new Response(new Uint8Array(await documentPdf(doc, viewer.company.name)), {
+  return new Response(new Uint8Array(await documentPdf(doc, await getCompanyProfile(viewer))), {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `attachment; filename="${file}"`,

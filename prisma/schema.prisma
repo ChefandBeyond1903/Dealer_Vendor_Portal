@@ -10,6 +10,15 @@ datasource db {
 enum CompanyType {
   VENDOR
   DEALER
+  // The portal's own staff. Never created by sign-up.
+  ADMIN
+}
+
+// Only an APPROVED company can use the portal.
+enum CompanyStatus {
+  PENDING
+  APPROVED
+  BLOCKED
 }
 
 model Company {
@@ -18,6 +27,17 @@ model Company {
   // Lower-cased name, so "Acme" and "ACME" can't both sign up.
   nameKey   String      @unique
   type      CompanyType
+  status    CompanyStatus @default(PENDING)
+  // Entered by the company on /settings.
+  contactName String @default("")
+  phone       String @default("")
+  email       String @default("")
+  address     String @default("")
+  city        String @default("")
+  state       String @default("")
+  zip         String @default("")
+  website     String @default("")
+  taxId       String @default("")
   createdAt DateTime    @default(now())
   users     User[]
   // As a vendor: its catalog, and the dealers who asked to see it.

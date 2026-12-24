@@ -52,7 +52,9 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return lines;
 }
 
-export async function documentPdf(doc: Doc, dealerName: string): Promise<Uint8Array> {
+type Seller = { name: string; phone: string; email: string; address: string; city: string; state: string; zip: string; website: string };
+
+export async function documentPdf(doc: Doc, seller: Seller): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -91,12 +93,18 @@ export async function documentPdf(doc: Doc, dealerName: string): Promise<Uint8Ar
     if (withHeader) header();
   };
 
-  draw(dealerName, PAGE.margin, { font: bold, size: 16 });
+  draw(seller.name, PAGE.margin, { font: bold, size: 16 });
   draw(documentName(doc).toUpperCase(), RIGHT, { font: bold, size: 16, right: true });
   y -= 18;
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" }).format(doc.createdAt);
   draw(date, RIGHT, { right: true, grey: true });
-  y -= 14;
+  // The dealer's details from Settings, under their name.
+  const place = [seller.city, [seller.state, seller.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  for (const part of [seller.address, place, seller.phone, seller.email, seller.website].filter(Boolean)) {
+    y -= 13;
+    draw(part, PAGE.margin, { grey: true });
+  }
+  y -= 20;
   draw(doc.kind === "QUOTE" ? "Quote for" : "Bill to", PAGE.margin, { grey: true });
   y -= 14;
   for (const part of [doc.customerName, doc.customerAddress, doc.customerPhone, doc.customerEmail].filter(Boolean)) {

@@ -7,7 +7,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
 import { money } from "@/lib/productInput";
-import { documentPath, documentTotals } from "@/lib/documents";
+import { documentPath, documentTotals, PAYMENT_METHODS } from "@/lib/documents";
+import { businessDay, TERMS_DAYS } from "@/lib/terms";
 
 /* A dealer's customers, quotes and invoices. The dealer id comes from the session. */
 
@@ -18,6 +19,7 @@ const typed = (form: FormData) =>
 
 const customerSchema = z.object({
   name: z.string().trim().min(1, "Enter the customer's name.").max(120),
+  company: z.string().trim().max(120).default(""),
   email: z.union([z.literal(""), z.email("Enter a valid email address.")]).default(""),
   phone: z.string().trim().max(40).default(""),
   address: z.string().trim().max(300).default(""),
@@ -66,17 +68,47 @@ async function nextNumber(tx: Prisma.TransactionClient, dealerId: string, kind: 
   return (last._max.number ?? 1000) + 1;
 }
 
+const percentField = (label: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^(\d{1,2}(\.\d{1,2})?)?$/, `${label}: enter a percentage like 9.75.`)
+    .default("")
+    .transform((v) => Math.round(Number(v || 0) * 100));
+
+/** "" is zero. */
+const optionalAmount = (label: string) =>
+  z
+    .string()
+    .trim()
+    .default("")
+    .transform((v) => v || "0")
+    .pipe(money(label));
+
 const documentSchema = z.object({
   id: z.uuid(),
   kind: z.enum(["QUOTE", "INVOICE"]),
-  customerId: z.string().min(1, "Choose a customer."),
+  customerId: z.string().default(""),
+  shipAddress: z.string().trim().max(300).default(""),
+  invoiceDate: z.union([z.literal(""), z.iso.date("Enter a valid date.")]).default(""),
+  terms: z.coerce.number().default(0).refine((n) => TERMS_DAYS.includes(n), "Choose terms from the list."),
   note: z.string().trim().max(1000).default(""),
-  tax: z
-    .string()
-    .trim()
-    .regex(/^(\d{1,2}(\.\d{1,2})?)?$/, "Tax: enter a percentage like 9.75.")
-    .transform((v) => Math.round(Number(v || 0) * 100)),
+  tax: percentField("Tax"),
+  ccFee: percentField("Card fee"),
+  shipping: optionalAmount("Shipping"),
+  method: z.string().default(""),
+  received: optionalAmount("Amount received"),
 });
+
+/** The billing details typed for a customer who isn't on file yet. */
+const newCustomer = (form: FormData) =>
+  customerSchema.safeParse({
+    name: String(form.get("custName") ?? ""),
+    company: String(form.get("custCompany") ?? ""),
+    email: String(form.get("custEmail") ?? "").trim(),
+    phone: String(form.get("custPhone") ?? ""),
+    address: String(form.get("custAddress") ?? ""),
+  });
 
 export async function createDocument(_: SalesState, form: FormData): Promise<SalesState> {
   const viewer = await requireCompanyType("DEALER");
@@ -85,15 +117,25 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
 
-  const wanted: { ref: string; quantity: number; unitPriceCents: number }[] = [];
+  const wanted: { ref: string; quantity: number; unitPriceCents: number; discountCents: number }[] = [];
   for (let i = 0; i < 200 && form.has(`line_${i}_ref`); i++) {
     const quantity = String(form.get(`line_${i}_qty`) ?? "").trim();
     const price = money("Price").safeParse(String(form.get(`line_${i}_price`) ?? ""));
     if (!/^\d{1,5}$/.test(quantity) || Number(quantity) < 1) return { error: `Line ${i + 1}: quantity must be 1 or more.` };
     if (!price.success) return { error: `Line ${i + 1}: ${price.error.issues[0].message}` };
-    wanted.push({ ref: String(form.get(`line_${i}_ref`)), quantity: Number(quantity), unitPriceCents: price.data });
+    const off = String(form.get(`line_${i}_disc`) ?? "").trim() || "0";
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(off)) return { error: `Line ${i + 1}: check the discount.` };
+    const gross = Number(quantity) * price.data;
+    // A percentage is of the line; an amount is in dollars.
+    const discountCents =
+      form.get(`line_${i}_mode`) === "%" ? Math.round((gross * Number(off)) / 100) : Math.round(Number(off) * 100);
+    if (discountCents > gross) return { error: `Line ${i + 1}: the discount is more than the line.` };
+    wanted.push({ ref: String(form.get(`line_${i}_ref`)), quantity: Number(quantity), unitPriceCents: price.data, discountCents });
   }
   if (!wanted.length) return { error: "Add at least one product." };
+  const invoiceDate = d.invoiceDate || businessDay();
+  const paid = d.kind === "INVOICE" ? d.received : 0;
+  if (paid && !PAYMENT_METHODS.includes(d.method)) return { error: "Choose how the payment was made." };
 
   try {
     await db.$transaction(async (tx) => {
@@ -102,8 +144,15 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
         if (existing.dealerId !== dealerId) throw new Refused("Not found.");
         return;
       }
-      const customer = await tx.customer.findFirst({ where: { id: d.customerId, dealerId } });
-      if (!customer) throw new Refused("Choose a customer.");
+      let customer;
+      if (d.customerId) {
+        customer = await tx.customer.findFirst({ where: { id: d.customerId, dealerId } });
+        if (!customer) throw new Refused("Choose a customer.");
+      } else {
+        const typed = newCustomer(form);
+        if (!typed.success) throw new Refused(typed.error.issues[0].message);
+        customer = await tx.customer.create({ data: { ...typed.data, dealerId } });
+      }
 
       // Names and descriptions are read here; only quantity and price are typed.
       const lines = [];
@@ -122,10 +171,12 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
           description: product.description,
           quantity: w.quantity,
           unitPriceCents: w.unitPriceCents,
+          discountCents: w.discountCents,
         });
       }
-      const totals = documentTotals(lines, d.tax);
+      const totals = documentTotals(lines, d.tax, d.shipping, d.ccFee);
       if (!totals) throw new Refused("This total is too large.");
+      if (paid > totals.totalCents) throw new Refused("The amount received is more than the total.");
       const taken = d.kind === "INVOICE" ? await takeFromInventory(tx, dealerId, lines) : [];
 
       await tx.document.create({
@@ -136,12 +187,21 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
           number: await nextNumber(tx, dealerId, d.kind),
           customerId: customer.id,
           customerName: customer.name,
+          customerCompany: customer.company,
           customerEmail: customer.email,
           customerPhone: customer.phone,
           customerAddress: customer.address,
+          shipAddress: d.shipAddress,
+          invoiceDate,
+          termsDays: d.kind === "INVOICE" ? d.terms : 0,
+          dueDate: d.kind === "INVOICE" ? businessDay(d.terms, invoiceDate) : "",
           note: d.note,
           taxBps: d.tax,
+          shippingCents: d.shipping,
+          ccFeeBps: d.ccFee,
           ...totals,
+          amountPaidCents: paid,
+          payments: paid ? { create: { amountCents: paid, method: d.method, paidOn: invoiceDate } } : undefined,
           lines: { create: lines.map((l, i) => ({ ...l, fromInventory: taken[i] ?? false })) },
         },
       });
@@ -178,6 +238,14 @@ export async function convertQuote(_: SalesState, form: FormData): Promise<Sales
           convertedFromId: quote.id,
           customerId: quote.customerId,
           customerName: quote.customerName,
+          customerCompany: quote.customerCompany,
+          shipAddress: quote.shipAddress,
+          invoiceDate: businessDay(),
+          dueDate: businessDay(),
+          discountCents: quote.discountCents,
+          shippingCents: quote.shippingCents,
+          ccFeeBps: quote.ccFeeBps,
+          ccFeeCents: quote.ccFeeCents,
           customerEmail: quote.customerEmail,
           customerPhone: quote.customerPhone,
           customerAddress: quote.customerAddress,
@@ -193,6 +261,7 @@ export async function convertQuote(_: SalesState, form: FormData): Promise<Sales
               description: l.description,
               quantity: l.quantity,
               unitPriceCents: l.unitPriceCents,
+              discountCents: l.discountCents,
               fromInventory: taken[i],
             })),
           },
@@ -206,4 +275,36 @@ export async function convertQuote(_: SalesState, form: FormData): Promise<Sales
   }
   revalidatePath("/dealer", "layout");
   redirect(documentPath("INVOICE", invoiceId));
+}
+
+/** Records money received against an invoice, never more than is owed. */
+export async function recordPayment(_: SalesState, form: FormData): Promise<SalesState> {
+  const viewer = await requireCompanyType("DEALER");
+  const dealerId = viewer.company.id;
+  const id = String(form.get("documentId") ?? "");
+  const method = String(form.get("method") ?? "");
+  const amount = money("Amount").safeParse(String(form.get("amount") ?? ""));
+  if (!amount.success) return { error: amount.error.issues[0].message };
+  if (!amount.data) return { error: "Enter an amount." };
+  if (!PAYMENT_METHODS.includes(method)) return { error: "Choose how the payment was made." };
+  const reference = String(form.get("reference") ?? "").trim().slice(0, 100);
+
+  const error = await db.$transaction(async (tx) => {
+    const doc = await tx.document.findFirst({ where: { id, dealerId, kind: "INVOICE" } });
+    if (!doc) return "Invoice not found.";
+    // What the page showed, so a double click can't record it twice.
+    if (String(form.get("wasPaid")) !== String(doc.amountPaidCents)) return "This invoice changed. Check the balance and try again.";
+    if (amount.data > doc.totalCents - doc.amountPaidCents) return "That's more than the balance due.";
+    const { count } = await tx.document.updateMany({
+      where: { id, dealerId, amountPaidCents: doc.amountPaidCents },
+      data: { amountPaidCents: { increment: amount.data } },
+    });
+    if (!count) return "This invoice changed. Check the balance and try again.";
+    await tx.documentPayment.create({
+      data: { documentId: id, amountCents: amount.data, method, reference, paidOn: businessDay() },
+    });
+    return null;
+  });
+  revalidatePath("/dealer", "layout");
+  return error ? { error } : { done: "Payment recorded." };
 }

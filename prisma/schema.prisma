@@ -38,6 +38,12 @@ model Company {
   zip         String @default("")
   website     String @default("")
   taxId       String @default("")
+  // Dealers: what their own quotes and invoices say.
+  invoiceFinePrint String @default("")
+  quoteFinePrint   String @default("")
+  quoteTerms       String @default("")
+  defaultTaxBps    Int    @default(0)
+  logo             CompanyLogo?
   createdAt DateTime    @default(now())
   users     User[]
   // As a vendor: its catalog, and the dealers who asked to see it.
@@ -344,6 +350,7 @@ model Customer {
   dealerId  String
   dealer    Company    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
   name      String
+  company   String     @default("")
   email     String     @default("")
   phone     String     @default("")
   address   String     @default("")
@@ -368,6 +375,19 @@ model Document {
   customer        Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
   // As it was when the document was made.
   customerName    String
+  customerCompany String         @default("")
+  // Only when it ships somewhere other than the customer's address.
+  shipAddress     String         @default("")
+  // Calendar days, YYYY-MM-DD.
+  invoiceDate     String         @default("")
+  dueDate         String         @default("")
+  termsDays       Int            @default(0)
+  discountCents   Int            @default(0)
+  shippingCents   Int            @default(0)
+  ccFeeBps        Int            @default(0)
+  ccFeeCents      Int            @default(0)
+  amountPaidCents Int            @default(0)
+  payments        DocumentPayment[]
   customerEmail   String         @default("")
   customerPhone   String         @default("")
   customerAddress String         @default("")
@@ -396,8 +416,28 @@ model DocumentLine {
   description    String
   quantity       Int
   unitPriceCents Int
+  discountCents  Int      @default(0)
   // True on invoice lines that took stock out of the dealer's inventory.
   fromInventory  Boolean  @default(false)
+}
+
+model DocumentPayment {
+  id          String   @id @default(cuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  amountCents Int
+  method      String
+  reference   String   @default("")
+  paidOn      String
+  createdAt   DateTime @default(now())
+}
+
+// Kept apart from Company so the file isn't loaded with every page.
+model CompanyLogo {
+  companyId String  @id
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
 }
 
 model User {

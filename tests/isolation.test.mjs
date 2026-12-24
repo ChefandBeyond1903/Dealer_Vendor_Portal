@@ -674,7 +674,7 @@ try {
     [200, "application/pdf", true],
     "a quote downloads as a PDF",
   );
-  check(["QUOTE 1001", "Joe's Diner", "sv-200", "SV-100", "$800.00", "Tax (10%)", "$4,510.00"].filter((s) => !words.includes(s)), [], "the quote PDF has the customer, lines and totals");
+  check(["QUOTE 1001", "Joe's Diner", "sv-200", "SV-100", "$800.00", "TAX (10%)", "$4,510.00"].filter((s) => !words.includes(s)), [], "the quote PDF has the customer, lines and totals");
   check(words.includes("$449.50"), false, "the PDF never shows the dealer's cost");
   const invoicePdf = await get(`/api/documents/${invoiceForm.id}/pdf`, north.cookie);
   check(pdfText(Buffer.from(await invoicePdf.arrayBuffer())).includes("INVOICE 1002"), true, "an invoice downloads as a PDF");
@@ -683,6 +683,65 @@ try {
     [404, 404, 401],
     "nobody else can download it",
   );
+
+  // ---- POS-style invoices: discounts, shipping, payments, logo and text ----
+  const full = await builder(north, "/dealer/invoices/new");
+  const fridge = `vendor:${await vendorProduct("sv-100")}`;
+  const sale = {
+    customerId: "", custName: "Maria", custCompany: "Maria's Cantina", custPhone: "615-555-0222", custAddress: "9 Elm St",
+    shipAddress: "12 Loading Dock", invoiceDate: "2026-03-01", terms: "30", tax: "10", shipping: "50", ccFee: "3",
+    method: "Check", received: "500", line_0_ref: fridge, line_0_qty: "2", line_0_price: "1000", line_0_disc: "10", line_0_mode: "%",
+  };
+  await post(full.path, north.cookie, full.form, sale);
+  let inv = await db.document.findUnique({ where: { id: full.id }, include: { payments: true, lines: true } });
+  // 2000 - 200 = 1800; tax 180 + 5 on shipping; + 50 shipping = 2035; 3% card fee = 61.05.
+  check(
+    [inv.subtotalCents, inv.discountCents, inv.taxCents, inv.shippingCents, inv.ccFeeCents, inv.totalCents],
+    [200000, 20000, 18500, 5000, 6105, 209605],
+    "line discount, taxed shipping and card fee add up like the POS",
+  );
+  check([inv.dueDate, inv.termsDays, inv.customerCompany, inv.shipAddress], ["2026-03-31", 30, "Maria's Cantina", "12 Loading Dock"], "a new customer, ship-to, terms and due date are saved");
+  check([inv.amountPaidCents, inv.payments[0].method], [50000, "Check"], "money received with the invoice is recorded");
+
+  const tooMuch = await builder(north, "/dealer/invoices/new");
+  await post(tooMuch.path, north.cookie, tooMuch.form, { ...sale, line_0_disc: "101" });
+  await post(tooMuch.path, north.cookie, tooMuch.form, { ...sale, received: "999999" });
+  check(await db.document.findUnique({ where: { id: tooMuch.id } }), null, "an impossible discount or overpayment is refused");
+
+  const invPath = `/dealer/invoices/${inv.id}`;
+  const payForm = async () => formsIn(await (await get(invPath, north.cookie)).text()).find((x) => x.includes('name="wasPaid"'));
+  const paidNow = async () => (await db.document.findUnique({ where: { id: inv.id } })).amountPaidCents;
+  const first = await payForm();
+  await post(invPath, north.cookie, first, { amount: "9999", method: "Cash" });
+  await post("/dealer", south.cookie, first, { amount: "1", method: "Cash" });
+  check(await paidNow(), 50000, "no overpaying, and nobody else can record a payment");
+  await Promise.all([1, 2].map(() => post(invPath, north.cookie, first, { amount: "100", method: "Zelle" })));
+  check(await paidNow(), 60000, "a double click records one payment");
+  await post(invPath, north.cookie, await payForm(), { amount: "1496.05", method: "Cash" });
+  check([await paidNow(), (await text(invPath, north)).includes("PAID IN FULL")], [209605, true], "the balance can be paid off");
+
+  const pngBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const logoUp = (file) => press("/settings", north.cookie, ['name="logo"'], { logo: file });
+  await logoUp(new File(["<svg/>"], "x.png", { type: "image/png" }));
+  check(await db.companyLogo.count({ where: { companyId: north.id } }), 0, "a file that isn't an image is refused as a logo");
+  await logoUp(new File([pngBytes], "logo.png", { type: "image/png" }));
+  const mineLogo = await get("/api/logo", north.cookie);
+  check([mineLogo.status, mineLogo.headers.get("content-type"), (await get("/api/logo", south.cookie)).status], [200, "image/png", 404], "a dealer uploads a logo only they can fetch");
+  await press("/settings", north.cookie, ['name="invoiceFinePrint"'], {
+    defaultTax: "9.75", invoiceFinePrint: "NO REFUNDS AFTER 48 HOURS", quoteFinePrint: "Prices may change", quoteTerms: "Delivery:\n- Curbside only",
+  });
+  const printedPdf = async (id) => Buffer.from(await (await get(`/api/documents/${id}/pdf`, north.cookie)).arrayBuffer());
+  const invoiceBytes = await printedPdf(inv.id);
+  const invoiceWords = pdfText(invoiceBytes);
+  check(
+    ["BILL TO", "SHIP TO", "MODEL #", "Maria's Cantina", "Net 30", "3/31/2026", "DISCOUNT", "SHIPPING", "PAID IN FULL", "NO REFUNDS AFTER 48 HOURS"].filter((s) => !invoiceWords.includes(s)),
+    [],
+    "the invoice PDF has the POS layout and the dealer's fine print",
+  );
+  check(invoiceBytes.includes("/Image"), true, "the logo is on the PDF");
+  const quoteWords = pdfText(await printedPdf(quote.id));
+  check(["VALID UNTIL", "ESTIMATED TOTAL", "Prices may change", "Curbside only"].filter((s) => !quoteWords.includes(s)), [], "the quote PDF has its fine print and terms");
+  check(invoiceWords.includes("Curbside only"), false, "quote terms stay off invoices");
 
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");

@@ -106,6 +106,11 @@ Admins can't sign up. Create one with:
 ADMIN_EMAIL=you@yourcompany.com ADMIN_NAME="Your Name" ADMIN_PASSWORD='long password' npm run create-admin
 ```
 
+Quotes and invoices follow the POS: Model #, Description, Qty, Price, Discount
+($ or %) and Amount, ship-to, shipping (taxed), card fee %, terms and due date,
+payments and balance due. Each dealer uploads a logo and writes their own fine
+print and quote terms on /settings.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

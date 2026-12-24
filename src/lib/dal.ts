@@ -276,6 +276,7 @@ export function getDocument(viewer: Viewer, id: string) {
     where: { id, dealerId: viewer.company.id },
     include: {
       lines: { orderBy: { position: "asc" } },
+      payments: { orderBy: { createdAt: "asc" } },
       invoice: { select: { id: true, number: true } },
       convertedFrom: { select: { id: true, number: true } },
     },
@@ -542,4 +543,20 @@ export function listAccounts(viewer: Viewer) {
       users: { select: { id: true, name: true, email: true } },
     },
   });
+}
+
+/** What the viewer's own quotes and invoices show about them. */
+export function getInvoiceSettings(viewer: Viewer) {
+  return db.company.findUniqueOrThrow({
+    where: { id: viewer.company.id },
+    select: {
+      name: true, phone: true, email: true, address: true, city: true, state: true, zip: true, website: true,
+      invoiceFinePrint: true, quoteFinePrint: true, quoteTerms: true, defaultTaxBps: true,
+      logo: { select: { companyId: true } },
+    },
+  });
+}
+
+export function getOwnLogo(viewer: Viewer) {
+  return db.companyLogo.findUnique({ where: { companyId: viewer.company.id } });
 }

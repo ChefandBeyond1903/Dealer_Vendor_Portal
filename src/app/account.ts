@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getAccount, requireCompanyType } from "@/lib/dal";
+import { PDFDocument } from "pdf-lib";
 
 /* Company information (by the company) and account access (by an admin). */
 
@@ -57,4 +58,61 @@ export async function setAccess(form: FormData): Promise<void> {
     data: { status },
   });
   revalidatePath("/", "layout");
+}
+
+const invoiceSchema = z.object({
+  defaultTax: z
+    .string()
+    .trim()
+    .regex(/^(\d{1,2}(\.\d{1,2})?)?$/, "Tax: enter a percentage like 9.75.")
+    .default(""),
+  invoiceFinePrint: text(3000),
+  quoteFinePrint: text(3000),
+  quoteTerms: text(12000),
+});
+
+/** What a dealer's quotes and invoices say. */
+export async function saveInvoiceSettings(_: ProfileState, form: FormData): Promise<ProfileState> {
+  const viewer = await requireCompanyType("DEALER");
+  const typed = Object.fromEntries([...form].filter(([k, v]) => !k.startsWith("$") && typeof v === "string")) as Record<string, string>;
+  const parsed = invoiceSchema.safeParse(typed);
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values: typed };
+  const { defaultTax, ...data } = parsed.data;
+  await db.company.update({
+    where: { id: viewer.company.id },
+    data: { ...data, defaultTaxBps: Math.round(Number(defaultTax || 0) * 100) },
+  });
+  revalidatePath("/", "layout");
+  return { done: "Saved.", values: typed };
+}
+
+const MAX_LOGO_BYTES = 1024 * 1024;
+
+/** Uploads or removes a dealer's logo. */
+export async function saveLogo(_: ProfileState, form: FormData): Promise<ProfileState> {
+  const viewer = await requireCompanyType("DEALER");
+  const companyId = viewer.company.id;
+  if (form.get("remove")) {
+    await db.companyLogo.deleteMany({ where: { companyId } });
+    revalidatePath("/settings");
+    return { done: "Logo removed." };
+  }
+  const file = form.get("logo");
+  if (!(file instanceof File) || !file.size) return { error: "Choose an image." };
+  if (file.size > MAX_LOGO_BYTES) return { error: "The logo must be 1 MB or smaller." };
+  const data = new Uint8Array(await file.arrayBuffer());
+  const png = data[0] === 0x89 && data[1] === 0x50;
+  const jpg = data[0] === 0xff && data[1] === 0xd8;
+  // Embed it once now, so a damaged file can't break invoices later.
+  try {
+    if (!png && !jpg) throw new Error("type");
+    const test = await PDFDocument.create();
+    await (png ? test.embedPng(data) : test.embedJpg(data));
+  } catch {
+    return { error: "The logo must be a PNG or JPEG image." };
+  }
+  const logo = { mime: png ? "image/png" : "image/jpeg", data };
+  await db.companyLogo.upsert({ where: { companyId }, create: { companyId, ...logo }, update: logo });
+  revalidatePath("/settings");
+  return { done: "Logo saved." };
 }

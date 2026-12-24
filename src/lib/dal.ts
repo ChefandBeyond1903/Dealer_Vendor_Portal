@@ -1,4 +1,5 @@
 import "server-only";
+import { DEFAULT_TERMS_DAYS } from "@/lib/terms";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { CompanyStatus, CompanyType } from "@prisma/client";
@@ -196,14 +197,20 @@ export async function getOrderForm(viewer: Viewer, vendorId: string) {
       select: { productId: true, warehouseId: true, available: true, onOrder: true, eta: true },
     }),
   ]);
+  const link = await db.connection.findFirst({
+    where: { vendorId: vendor.id, dealerId: viewer.company.id },
+    select: { termsDays: true },
+  });
   return {
     vendorId: vendor.id,
     vendorName: vendor.name,
+    termsDays: link?.termsDays ?? DEFAULT_TERMS_DAYS,
     shipping: vendor.shippingRule,
     warehouses,
     products: vendor.products.map((p) => ({
       id: p.id,
       modelNumber: p.modelNumber,
+      sku: p.sku,
       description: p.description,
       netCostCents: p.netCostCents,
       stock: Object.fromEntries(
@@ -256,11 +263,38 @@ export function getPurchaseOrder(viewer: Viewer, id: string) {
   return db.purchaseOrder.findFirst({ where: { id, dealerId: viewer.company.id }, include: orderInclude });
 }
 
+/** What a vendor reads of a dealer's order: never the dealer's memo or customers. */
+const vendorOrder = {
+  purchaseOrder: {
+    omit: { memo: true },
+    include: { ...orderInclude, lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } } },
+  },
+} as const;
+
+/**
+ * An order with what its printed copy needs, for the dealer who wrote it or the
+ * vendor it was sent to.
+ */
+export function getOrderForPdf(viewer: Viewer, id: string) {
+  return db.purchaseOrder.findFirst({
+    where:
+      viewer.company.type === "VENDOR"
+        ? { id, vendorId: viewer.company.id, status: { not: "DRAFT" } }
+        : { id, dealerId: viewer.company.id },
+    omit: { memo: true },
+    include: {
+      lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } },
+      dealer: { select: { name: true, address: true, city: true, state: true, zip: true, phone: true, email: true, logo: true } },
+      vendor: { select: { name: true, contactName: true, address: true, city: true, state: true, zip: true, phone: true } },
+    },
+  });
+}
+
 /** Vendor side. Drafts have no sales order, so a vendor can never see one. */
 export function listSalesOrders(viewer: Viewer) {
   return db.salesOrder.findMany({
     where: { vendorId: viewer.company.id },
-    include: { purchaseOrder: { include: orderInclude } },
+    include: vendorOrder,
     orderBy: { number: "desc" },
     take: PRODUCT_PAGE,
   });
@@ -269,7 +303,7 @@ export function listSalesOrders(viewer: Viewer) {
 export function getSalesOrder(viewer: Viewer, id: string) {
   return db.salesOrder.findFirst({
     where: { id, vendorId: viewer.company.id },
-    include: { purchaseOrder: { include: orderInclude } },
+    include: vendorOrder,
   });
 }
 

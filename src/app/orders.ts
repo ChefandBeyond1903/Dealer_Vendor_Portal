@@ -18,11 +18,18 @@ const MAX_CENTS = 2_000_000_000;
 /** Thrown inside a transaction, so that everything done in it is rolled back. */
 class Refused extends Error {}
 
+/** Forms send line breaks as CR LF. */
+const lines = (max: number, tooLong: string) =>
+  z.string().transform((v) => v.replace(/\r\n/g, "\n").trim()).pipe(z.string().max(max, tooLong)).default("");
+
 const orderSchema = z.object({
   id: z.uuid(),
   vendorId: z.string().min(1),
   warehouseId: z.string().min(1, "Choose a warehouse."),
-  note: z.string().trim().max(500).default(""),
+  note: lines(500, "The message is too long."),
+  shipTo: lines(500, "The ship-to address is too long."),
+  shipVia: z.string().trim().max(80).default(""),
+  memo: lines(1000, "The memo is too long."),
   intent: z.enum(["save", "send"]),
   // The total on screen when "send" was pressed.
   expectedTotal: z.coerce.number().int().min(0),
@@ -74,6 +81,7 @@ export async function placeOrder(_: OrderState, form: FormData): Promise<OrderSt
         description: p.description,
         quantity: wanted.get(p.id)!,
         unitCostCents: netCost(p.listPriceCents, bps),
+        customerProject: String(form.get(`proj_${p.id}`) ?? "").trim().slice(0, 120),
       }));
       const subtotalCents = lines.reduce((sum, l) => sum + l.quantity * l.unitCostCents, 0);
       if (subtotalCents > MAX_CENTS) throw new Refused("This order is too large. Split it into smaller orders.");
@@ -87,7 +95,10 @@ export async function placeOrder(_: OrderState, form: FormData): Promise<OrderSt
         throw new Refused("Prices or freight changed since you opened this page. Check the new total and send again.");
       }
 
-      const data = { warehouseId: warehouse.id, note: d.note, subtotalCents, freightCents };
+      const data = {
+        warehouseId: warehouse.id, note: d.note, shipTo: d.shipTo, shipVia: d.shipVia, memo: d.memo,
+        createdBy: viewer.name, subtotalCents, freightCents,
+      };
       if (existing) {
         await tx.purchaseOrderLine.deleteMany({ where: { orderId: d.id } });
         await tx.purchaseOrder.update({ where: { id: d.id }, data: { ...data, lines: { create: lines } } });

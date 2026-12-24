@@ -448,7 +448,7 @@ try {
   const status = async (id) => (await db.purchaseOrder.findUnique({ where: { id } }))?.status;
 
   const opened = await (await get(newPath, north.cookie)).text();
-  check(["$449.50", "$107.50", "available"].filter((s) => !opened.includes(s)), [], "order form shows stock and the dealer's own cost");
+  check(["44950", "10750", "available"].filter((s) => !opened.includes(s)), [], "order form has stock and the dealer's own cost");
 
   const draft = await orderForm(north);
   await submitOrder(north, draft, "save", [20, 1]);
@@ -496,6 +496,38 @@ try {
   await Promise.all([submitOrder(north, a, "send", [5, 0], 224750 + 1500), submitOrder(south, b, "send", [5, 0], 449500 + 1500)]);
   const winners = [await status(a.id), await status(b.id)].filter((s) => s === "SENT");
   check([winners.length, await left(), await sales()], [1, [2, 2], 3], "two buyers, stock for one: only one order goes through");
+
+  const pdfText = (buffer) => {
+    let out = "";
+    const raw = buffer.toString("latin1");
+    for (const [, body] of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+      let data = Buffer.from(body, "latin1");
+      try { data = inflateSync(data); } catch {}
+      for (const [, hex] of data.toString("latin1").matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(hex, "hex").toString("latin1") + "\n";
+    }
+    return out;
+  };
+
+  // ---- The POS-style order: ship-to, memo, customer and the printed copy ----
+  const styled = await orderForm(north);
+  await post(styled.path, north.cookie, styled.form, {
+    warehouseId: nash.id, note: "Call ahead", intent: "save", expectedTotal: "0", shipTo: "Joe's Diner\n1 Main St", shipVia: "R+L Carriers",
+    memo: "SECRET-MEMO", ["qty_" + table]: "1", ["proj_" + table]: "SECRET-CUSTOMER",
+  });
+  const saved = await db.purchaseOrder.findUnique({ where: { id: styled.id }, include: { lines: true } });
+  check([saved.shipTo, saved.shipVia, saved.memo, saved.lines[0].customerProject], ["Joe's Diner\n1 Main St", "R+L Carriers", "SECRET-MEMO", "SECRET-CUSTOMER"], "ship-to, memo and customer are saved with the order");
+  const poPdf = (id, who) => get(`/api/orders/${id}/pdf`, who.cookie);
+  check([(await poPdf(styled.id, vendor)).status, (await poPdf(styled.id, south)).status], [404, 404], "a draft's PDF is for its dealer only");
+  const sentId = draft.id;
+  await db.purchaseOrder.update({ where: { id: sentId }, data: { memo: "SECRET-MEMO", shipTo: "Joe's Diner", note: "Call ahead" } });
+  await db.purchaseOrderLine.updateMany({ where: { orderId: sentId }, data: { customerProject: "SECRET-CUSTOMER" } });
+  const vendorSees = (await (await get(soPath, vendor.cookie)).text()) + (await (await get("/vendor/orders", vendor.cookie)).text());
+  check([vendorSees.includes("Diner"), /SECRET-(MEMO|CUSTOMER)/.test(vendorSees)], [true, false], "the vendor gets the ship-to but never the memo or customer");
+  check((await (await get(`/dealer/orders/${sentId}`, north.cookie)).text()).includes("SECRET-CUSTOMER"), true, "the dealer still sees them");
+  const poFile = await poPdf(sentId, vendor);
+  const poWords = pdfText(Buffer.from(await poFile.arrayBuffer()));
+  check(["PURCHASE ORDER", "VENDOR", "SHIP TO", "MODEL #", "SV-200", "Call ahead"].filter((s) => !poWords.includes(s)), [], "the vendor can print the purchase order");
+  check([/SECRET/.test(poWords), (await poPdf(sentId, rival)).status, (await poPdf(sentId, south)).status], [false, 404, 404], "without private notes, and nobody else can print it");
 
   // Who may touch an order.
   check((await get(draftPath, south.cookie)).status === 404 || !(await (await get(draftPath, south.cookie)).text()).includes("SV-200"), true, "another dealer can't see the order");
@@ -622,16 +654,6 @@ try {
 
   // ---- Customers, quotes and invoices ----
   /** The words drawn on a PDF. */
-  const pdfText = (buffer) => {
-    let out = "";
-    const raw = buffer.toString("latin1");
-    for (const [, body] of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-      let data = Buffer.from(body, "latin1");
-      try { data = inflateSync(data); } catch {}
-      for (const [, hex] of data.toString("latin1").matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(hex, "hex").toString("latin1") + "\n";
-    }
-    return out;
-  };
   const addCustomer = (who, name) => press("/dealer/customers", who.cookie, ['name="address"'], { name, email: "", phone: "615-555-0100", address: "1 Main St" });
   await addCustomer(north, "Joe's Diner");
   await addCustomer(south, "South Cafe");

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { OrderBuilder } from "@/components/OrderBuilder";
 import { Portal } from "@/components/Portal";
 import { getOrderForm, requireCompanyType } from "@/lib/dal";
+import { orderBuyer } from "@/lib/orderBuyer";
 
 export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ vendor?: string; warehouse?: string }> }) {
   const viewer = await requireCompanyType("DEALER");
@@ -15,18 +16,17 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
       <Link href="/dealer/orders" className="text-sm text-indigo-600 underline">
         ← All orders
       </Link>
-      <section className="rounded-lg border border-zinc-200 bg-white p-4">
-        <h2 className="mb-3 font-semibold">New order to {form.vendorName}</h2>
-        {form.warehouses.length === 0 ? (
-          <p className="text-sm text-zinc-500">This vendor has no warehouses yet, so nothing can be ordered.</p>
-        ) : (
-          <OrderBuilder
-            id={randomUUID()}
-            {...form}
-            initial={{ warehouseId: form.warehouses.find((w) => w.id === warehouse)?.id ?? "", note: "", quantities: {} }}
-          />
-        )}
-      </section>
+      <h1 className="text-xl font-semibold">New purchase order</h1>
+      {form.warehouses.length === 0 ? (
+        <p className="card p-4 text-sm text-zinc-500">{form.vendorName} has no warehouses yet, so nothing can be ordered.</p>
+      ) : (
+        <OrderBuilder
+          id={randomUUID()}
+          {...form}
+          buyer={await orderBuyer(viewer)}
+          initial={{ warehouseId: form.warehouses.find((w) => w.id === warehouse)?.id ?? "", note: "", lines: [] }}
+        />
+      )}
     </Portal>
   );
 }

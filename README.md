@@ -115,6 +115,10 @@ Products list Model #, SKU #, description, category and prices, with search and
 filters. Dealers add and edit their own products; on a vendor's product they can
 change only their selling price. CSV import accepts sku and category columns.
 
+Purchase orders are laid out like the POS's, with ship-to, ship via, a message to
+the vendor and a printable PDF. The memo and each line's customer are only ever
+shown to the dealer.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

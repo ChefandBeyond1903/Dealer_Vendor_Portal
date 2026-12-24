@@ -276,6 +276,11 @@ model PurchaseOrder {
   warehouse     Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
   status        OrderStatus         @default(DRAFT)
   note          String              @default("")
+  shipTo        String              @default("")
+  shipVia       String              @default("")
+  createdBy     String              @default("")
+  // The dealer's own note. Never shown to the vendor.
+  memo          String              @default("")
   subtotalCents Int
   // Null when the vendor has no rate for the order.
   freightCents  Int?
@@ -306,6 +311,8 @@ model PurchaseOrderLine {
   description   String
   quantity      Int
   unitCostCents Int
+  // Which of the dealer's customers it's for. Never shown to the vendor.
+  customerProject String @default("")
 
   @@unique([orderId, productId])
 }

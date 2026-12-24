@@ -5,6 +5,7 @@ import { OrderBuilder } from "@/components/OrderBuilder";
 import { OrderDetails } from "@/components/OrderDetails";
 import { Portal } from "@/components/Portal";
 import { getOrderForm, getPurchaseOrder, requireCompanyType } from "@/lib/dal";
+import { orderBuyer } from "@/lib/orderBuyer";
 
 const DONE: Record<string, string> = {
   saved: "Draft saved. It hasn't been sent.",
@@ -31,8 +32,8 @@ export default async function OrderPage({
       <Link href="/dealer/orders" className="text-sm text-indigo-600 underline">
         ← All orders
       </Link>
-      <section className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4">
-        <h2 className="font-semibold">
+      <section className={form ? "space-y-3" : "card space-y-3 p-4"}>
+        <h2 className="text-xl font-semibold">
           PO {order.number} to {order.vendor.name}
         </h2>
         {done && <p className="rounded bg-green-50 px-3 py-2 text-sm text-green-800">{done}</p>}
@@ -40,10 +41,15 @@ export default async function OrderPage({
           <OrderBuilder
             id={order.id}
             {...form}
+            number={order.number}
+            buyer={await orderBuyer(viewer)}
             initial={{
               warehouseId: order.warehouseId,
               note: order.note,
-              quantities: Object.fromEntries(order.lines.map((l) => [l.productId ?? l.id, String(l.quantity)])),
+              shipTo: order.shipTo,
+              shipVia: order.shipVia,
+              memo: order.memo,
+              lines: order.lines.map((l) => ({ productId: l.productId ?? "", quantity: l.quantity, project: l.customerProject })),
             }}
           />
         ) : (

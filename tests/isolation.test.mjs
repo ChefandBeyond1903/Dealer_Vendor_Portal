@@ -632,6 +632,8 @@ try {
   const doc = (id) => db.document.findUnique({ where: { id }, include: { lines: { orderBy: { position: "asc" } } } });
 
   const quoteForm = await builder(north, "/dealer/quotes/new");
+  const picker = await (await get("/dealer/quotes/new", north.cookie)).text();
+  check(["vendorStock", "Nashville"].map((s) => picker.includes(s)), [true, true], "the quote form is given the vendor's stock by warehouse");
   const lines = [[`own:${myFryer.id}`, "2", "800"], [`vendor:${await vendorProduct("sv-100")}`, "1", "2,500.00"]];
   await save(north, quoteForm, southCafe, lines);
   await save(north, quoteForm, joe, [[`vendor:${(await db.product.findFirst({ where: { modelKey: "rival-9" } })).id}`, "1", "1"]]);

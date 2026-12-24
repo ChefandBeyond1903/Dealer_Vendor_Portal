@@ -292,7 +292,11 @@ export async function listSellable(viewer: Viewer) {
     db.dealerItem.findMany({ where: { dealerId }, orderBy: { modelKey: "asc" } }),
     db.product.findMany({
       where: { active: true, vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
-      select: { id: true, modelNumber: true, modelKey: true, description: true, listPriceCents: true, vendor: { select: { name: true } } },
+      select: {
+        id: true, modelNumber: true, modelKey: true, description: true, listPriceCents: true,
+        vendor: { select: { name: true } },
+        stock: dealerStockSelect,
+      },
       orderBy: { modelKey: "asc" },
     }),
   ]);
@@ -305,6 +309,7 @@ export async function listSellable(viewer: Viewer) {
       priceCents: i.priceCents ?? 0,
       source: "My inventory",
       onHand: i.quantity as number | null,
+      vendorStock: null,
     })),
     ...theirs.map((p) => ({
       ref: `vendor:${p.id}`,
@@ -313,6 +318,7 @@ export async function listSellable(viewer: Viewer) {
       priceCents: p.listPriceCents,
       source: p.vendor.name,
       onHand: onHand.get(p.modelKey) ?? null,
+      vendorStock: p.stock.map((s) => ({ warehouse: s.warehouse.name, available: s.available, onOrder: s.onOrder, eta: s.eta })),
     })),
   ];
 }

@@ -37,7 +37,26 @@ type Choice = {
   priceCents: number;
   source: string;
   onHand: number | null;
+  /** The vendor's stock by warehouse; null for the dealer's own products. */
+  vendorStock: { warehouse: string; available: number; onOrder: number; eta: string | null }[] | null;
 };
+
+const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
+/** How many the vendor has, in total and in each warehouse. */
+function VendorStock({ stock }: { stock: Choice["vendorStock"] }) {
+  if (!stock) return null;
+  const total = stock.reduce((sum, s) => sum + s.available, 0);
+  const detail = stock.map((s) => {
+    const coming = s.onOrder ? `, ${s.onOrder} on order${s.eta ? ` due ${day.format(new Date(s.eta))}` : ""}` : "";
+    return `${s.warehouse}: ${s.available}${coming}`;
+  });
+  return (
+    <span className={`block ${total ? "text-green-700" : "text-red-700"}`}>
+      Vendor has {total} available{detail.length > 0 && ` (${detail.join("; ")})`}
+    </span>
+  );
+}
 type Line = { key: number; choice: Choice; qty: string; price: string };
 
 export function DocumentBuilder({
@@ -142,8 +161,9 @@ export function DocumentBuilder({
                 <button type="button" onClick={() => add(c)} className="w-full px-3 py-2 text-left hover:bg-zinc-50">
                   <span className="font-medium">{c.modelNumber}</span> {c.description}
                   <span className="block text-zinc-500">
-                    {c.source} · {c.onHand === null ? "not in your inventory" : `${c.onHand} on hand`}
+                    {c.source} · {c.onHand === null ? "not in your inventory" : `you have ${c.onHand}`}
                   </span>
+                  <VendorStock stock={c.vendorStock} />
                 </button>
               </li>
             ))}
@@ -158,6 +178,7 @@ export function DocumentBuilder({
             <div className="min-w-0 flex-1 basis-56 break-words">
               <p className="font-medium">{l.choice.modelNumber}</p>
               <p>{l.choice.description}</p>
+              <VendorStock stock={l.choice.vendorStock} />
               {kind === "INVOICE" && l.choice.onHand !== null && Number(l.qty) > l.choice.onHand && (
                 <p className="text-red-700">Only {l.choice.onHand} on hand.</p>
               )}

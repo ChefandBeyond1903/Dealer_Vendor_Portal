@@ -65,8 +65,34 @@ export async function saveProduct(_: ProductState, form: FormData): Promise<Prod
 
 export async function deleteProduct(form: FormData): Promise<void> {
   const viewer = await requireCompanyType("VENDOR");
-  await db.product.deleteMany({
-    where: { id: String(form.get("productId") ?? ""), vendorId: viewer.company.id },
+  const id = String(form.get("productId") ?? "");
+  await db.$transaction(async (tx) => {
+    const product = await tx.product.findFirst({
+      where: { id, vendorId: viewer.company.id },
+      include: { stock: { include: { warehouse: { select: { name: true } } } } },
+    });
+    if (!product) return;
+    // Deleting throws stock away, so that goes in the history too.
+    for (const s of product.stock) {
+      if (!s.available && !s.onOrder) continue;
+      await tx.stockChange.create({
+        data: {
+          vendorId: viewer.company.id,
+          productId: product.id,
+          warehouseId: s.warehouseId,
+          modelNumber: product.modelNumber,
+          warehouseName: s.warehouse.name,
+          userName: viewer.name,
+          type: "PRODUCT_DELETED",
+          availableBefore: s.available,
+          availableAfter: 0,
+          onOrderBefore: s.onOrder,
+          onOrderAfter: 0,
+          etaBefore: s.eta,
+        },
+      });
+    }
+    await tx.product.delete({ where: { id: product.id } });
   });
   revalidatePath("/vendor");
 }

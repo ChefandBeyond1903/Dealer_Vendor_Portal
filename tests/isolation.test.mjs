@@ -192,8 +192,68 @@ try {
   await edit({ specSheet: pdf("%PDF-1.4" + "x".repeat(8 * 1024 * 1024)) });
   check((await (await sheet(vendor)).arrayBuffer()).byteLength, 8 + 8 * 1024 * 1024, "an 8 MB spec sheet uploads and replaces the old one");
 
+  // Warehouses and stock, using the product made above.
+  const addWarehouse = (who, name) => press("/vendor/warehouses", who.cookie, ['name="address"'], { name, address: "" });
+  await addWarehouse(vendor, "Nashville");
+  await addWarehouse(vendor, "Clarksville");
+  await addWarehouse(vendor, "nashville");
+  const houses = await db.warehouse.findMany({ where: { vendorId: vendor.id }, orderBy: { nameKey: "asc" } });
+  check(houses.map((w) => w.name), ["Clarksville", "Nashville"], "vendor creates several warehouses, with no duplicates");
+  const [clarks, nash] = houses;
+
+  const stockPath = `/vendor/products/${made.id}/stock`;
+  const stockOf = async (w) => {
+    const s = await db.stock.findUnique({ where: { productId_warehouseId: { productId: made.id, warehouseId: w.id } } });
+    return s && [s.available, s.onOrder, s.eta];
+  };
+  const changes = () => db.stockChange.findMany({ where: { vendorId: vendor.id }, orderBy: { createdAt: "asc" } });
+  const marks = (w, field) => [`value="${w.id}"`, `name="${field}"`];
+  const set = (w, values) => press(stockPath, vendor.cookie, marks(w, "onOrder"), values);
+  const receive = (w, quantity) => press(stockPath, vendor.cookie, marks(w, "quantity"), { quantity });
+
+  await set(nash, { available: "5", onOrder: "10", eta: "2027-01-15" });
+  await set(clarks, { available: "2", onOrder: "0", eta: "2027-01-15" });
+  check([await stockOf(nash), await stockOf(clarks)], [[5, 10, "2027-01-15"], [2, 0, null]], "stock is tracked per warehouse; no arrival date without an order");
+  await set(nash, { available: "-1", onOrder: "10" });
+  check(await stockOf(nash), [5, 10, "2027-01-15"], "negative quantities are refused");
+
+  const oldPage = await (await get(stockPath, vendor.cookie)).text();
+  const formOf = (html, w, field) => [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => marks(w, field).every((m) => f.includes(m)));
+  await receive(nash, "4");
+  check(await stockOf(nash), [9, 6, "2027-01-15"], "receiving moves on-order to available");
+  await receive(nash, "7");
+  check(await stockOf(nash), [9, 6, "2027-01-15"], "can't receive more than is on order");
+  await post(stockPath, vendor.cookie, formOf(oldPage, nash, "onOrder"), { available: "99", onOrder: "10", eta: "" });
+  check(await stockOf(nash), [9, 6, "2027-01-15"], "a page opened before the receipt can't overwrite it");
+  const receiveForm = formOf(oldPage, nash, "quantity");
+  await Promise.all([1, 2].map(() => post(stockPath, vendor.cookie, receiveForm, { quantity: "6" })));
+  check(await stockOf(nash), [15, 0, null], "a double submit receives only once, and clears the arrival date");
+
+  const log = await changes();
+  check(log.map((c) => [c.type, c.warehouseName, c.availableBefore, c.availableAfter, c.onOrderBefore, c.onOrderAfter]), [
+    ["UPDATE", "Nashville", 0, 5, 0, 10],
+    ["UPDATE", "Clarksville", 0, 2, 0, 0],
+    ["RECEIVE", "Nashville", 5, 9, 10, 6],
+    ["RECEIVE", "Nashville", 9, 15, 6, 0],
+  ], "every change is in the history, and refused ones are not");
+  check(log.every((c) => c.userName === "Vera Vendor"), true, "the history records who made each change");
+
+  const rivalForm = formOf(await (await get(stockPath, vendor.cookie)).text(), nash, "onOrder");
+  await post("/vendor", rival.cookie, rivalForm, { available: "1", onOrder: "1", eta: "" });
+  check([await stockOf(nash), (await changes()).length], [[15, 0, null], 4], "another vendor can't change the stock");
+  const rivalHistory = await (await get("/vendor/stock-history", rival.cookie)).text();
+  check([rivalHistory.includes("NEW-1"), rivalHistory.includes("Nashville")], [false, false], "another vendor can't see the history");
+  check((await get(stockPath, north.cookie)).headers.get("location"), "/dealer", "a dealer can't open the stock page");
+  check((await (await get("/vendor/stock-history", vendor.cookie)).text()).includes("Received"), true, "vendor can view the history");
+
   check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${made.id}"`]), true, "vendor has a Delete button");
   check([await find("new-1"), await db.specSheet.count({ where: { productId: made.id } })], [null, 0], "delete removes the product and its spec sheet");
+  const kept = await db.stockChange.findMany({ where: { vendorId: vendor.id, modelNumber: "NEW-1" } });
+  check(
+    [kept.length, kept.filter((c) => c.type === "PRODUCT_DELETED").length],
+    [6, 2],
+    "deleting a product keeps its history and records the stock removed",
+  );
 
   const stamp = Date.now();
   const taken = await submit("/signup", { name: "Intruder", companyName: "north dealer", companyType: "DEALER", email: `x${stamp}@example.com`, password });

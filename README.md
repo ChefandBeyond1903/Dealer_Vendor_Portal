@@ -34,6 +34,13 @@ Vendors add, edit, delete and search products on /vendor, attach a spec sheet PD
 (10 MB at most) and import a CSV (template: public/product-template.csv). Active
 products show for approved dealers straight away.
 
+## Warehouses and stock
+
+Vendors add warehouses on /vendor/warehouses. Each product's Stock page holds
+available, on order and estimated arrival per warehouse, and "Receive stock"
+moves on-order quantity to available. Every change is kept in
+/vendor/stock-history. Dealers can't see stock.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

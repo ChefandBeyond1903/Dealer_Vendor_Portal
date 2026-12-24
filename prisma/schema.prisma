@@ -25,6 +25,8 @@ model Company {
   dealerLinks   Connection[] @relation("vendor")
   // As a dealer: the vendors it asked for access.
   vendorLinks   Connection[] @relation("dealer")
+  warehouses    Warehouse[]
+  stockChanges  StockChange[]
 }
 
 enum ConnectionStatus {
@@ -68,6 +70,8 @@ model Product {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
   specSheet      SpecSheet?
+  stock          Stock[]
+  stockChanges   StockChange[]
 
   @@unique([vendorId, modelKey])
 }
@@ -78,6 +82,68 @@ model SpecSheet {
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   fileName  String
   data      Bytes
+}
+
+model Warehouse {
+  id           String        @id @default(cuid())
+  vendorId     String
+  vendor       Company       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  name         String
+  nameKey      String
+  address      String        @default("")
+  createdAt    DateTime      @default(now())
+  stock        Stock[]
+  stockChanges StockChange[]
+
+  @@unique([vendorId, nameKey])
+}
+
+// How much of one product is in one warehouse.
+model Stock {
+  id          String    @id @default(cuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  available   Int       @default(0)
+  onOrder     Int       @default(0)
+  // A calendar day, YYYY-MM-DD, so no time zone can shift it.
+  eta         String?
+
+  @@unique([productId, warehouseId])
+}
+
+enum StockChangeType {
+  UPDATE
+  RECEIVE
+  PRODUCT_DELETED
+}
+
+// The history. Rows are only ever added, never edited or removed by the app.
+model StockChange {
+  id              String          @id @default(cuid())
+  vendorId        String
+  vendor          Company         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  warehouseId     String
+  warehouse       Warehouse       @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  // Cleared if the product is deleted; the copied names keep the row readable.
+  productId       String?
+  product         Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  modelNumber     String
+  warehouseName   String
+  userName        String
+  type            StockChangeType
+  availableBefore Int
+  availableAfter  Int
+  onOrderBefore   Int
+  onOrderAfter    Int
+  etaBefore       String?
+  etaAfter        String?
+  note            String          @default("")
+  createdAt       DateTime        @default(now())
+
+  @@index([vendorId, createdAt])
+  @@index([productId, createdAt])
 }
 
 model User {

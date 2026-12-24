@@ -147,6 +147,59 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
   });
 }
 
+/* Stock is the vendor's own business: nothing here is readable by dealers. */
+
+export async function listWarehouses(viewer: Viewer) {
+  const vendorId = viewer.company.id;
+  const [warehouses, totals] = await Promise.all([
+    db.warehouse.findMany({ where: { vendorId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true } }),
+    db.stock.groupBy({ by: ["warehouseId"], where: { warehouse: { vendorId } }, _sum: { available: true, onOrder: true } }),
+  ]);
+  return warehouses.map((w) => {
+    const sum = totals.find((t) => t.warehouseId === w.id)?._sum;
+    return { ...w, available: sum?.available ?? 0, onOrder: sum?.onOrder ?? 0 };
+  });
+}
+
+/** Totals across warehouses for some of the vendor's own products. */
+export async function stockTotals(viewer: Viewer, productIds: string[]) {
+  const rows = await db.stock.groupBy({
+    by: ["productId"],
+    where: { productId: { in: productIds }, product: { vendorId: viewer.company.id } },
+    _sum: { available: true, onOrder: true },
+  });
+  return new Map(rows.map((r) => [r.productId, { available: r._sum.available ?? 0, onOrder: r._sum.onOrder ?? 0 }]));
+}
+
+/** One product's stock in every warehouse, including the empty ones. */
+export function listProductStock(viewer: Viewer, productId: string) {
+  return db.warehouse.findMany({
+    where: { vendorId: viewer.company.id },
+    orderBy: { nameKey: "asc" },
+    select: {
+      id: true,
+      name: true,
+      stock: {
+        where: { productId, product: { vendorId: viewer.company.id } },
+        select: { available: true, onOrder: true, eta: true },
+      },
+    },
+  });
+}
+
+export const HISTORY_PAGE = 100;
+
+/** Newest first. */
+export async function listStockHistory(viewer: Viewer, { productId, page = 1 }: { productId?: string; page?: number }) {
+  const rows = await db.stockChange.findMany({
+    where: { vendorId: viewer.company.id, productId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * HISTORY_PAGE,
+    take: HISTORY_PAGE + 1,
+  });
+  return { changes: rows.slice(0, HISTORY_PAGE), more: rows.length > HISTORY_PAGE };
+}
+
 /** The people in the viewer's own company. */
 export function listColleagues(viewer: Viewer) {
   return db.user.findMany({

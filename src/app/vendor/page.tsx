@@ -3,7 +3,7 @@ import { Portal } from "@/components/Portal";
 import { DeleteProductButton } from "@/components/DeleteProductButton";
 import { ProductDetails } from "@/components/ProductDetails";
 import { decideAccess } from "@/app/connections";
-import { listDealerRequests, requireCompanyType, searchOwnProducts } from "@/lib/dal";
+import { listDealerRequests, requireCompanyType, searchOwnProducts, stockTotals } from "@/lib/dal";
 
 const card = "rounded-lg border border-zinc-200 bg-white p-4";
 const button = "rounded-md border border-zinc-300 px-3 py-1 text-sm";
@@ -16,6 +16,7 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
     listDealerRequests(viewer),
     searchOwnProducts(viewer, q),
   ]);
+  const stock = await stockTotals(viewer, products.map((p) => p.id));
   const waiting = requests.filter((r) => r.status === "PENDING");
   const others = requests.filter((r) => r.status !== "PENDING");
 
@@ -52,6 +53,12 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
       <section className={card}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold">Your products</h2>
+          <Link href="/vendor/warehouses" className={button}>
+            Warehouses
+          </Link>
+          <Link href="/vendor/stock-history" className={button}>
+            Stock history
+          </Link>
           <Link href="/vendor/products/import" className={button}>
             Import CSV
           </Link>
@@ -86,7 +93,13 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
           {products.map((p) => (
             <li key={p.id} className="flex flex-wrap items-start gap-2 py-2">
               <ProductDetails product={p} showStatus />
+              <span className="text-zinc-500">
+                Available {stock.get(p.id)?.available ?? 0} · On order {stock.get(p.id)?.onOrder ?? 0}
+              </span>
               <span className="flex gap-2">
+                <Link href={`/vendor/products/${p.id}/stock`} className={button}>
+                  Stock
+                </Link>
                 <Link href={`/vendor/products/${p.id}`} className={button}>
                   Edit
                 </Link>

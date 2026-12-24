@@ -1,0 +1,36 @@
+import Link from "next/link";
+import { Portal } from "@/components/Portal";
+import { WarehouseForm } from "@/components/StockForms";
+import { listWarehouses, requireCompanyType } from "@/lib/dal";
+
+const card = "rounded-lg border border-zinc-200 bg-white p-4";
+
+export default async function WarehousesPage() {
+  const viewer = await requireCompanyType("VENDOR");
+  const warehouses = await listWarehouses(viewer);
+  return (
+    <Portal viewer={viewer} title="Vendor portal" hidePeople>
+      <Link href="/vendor" className="text-sm text-indigo-600 underline">
+        ← Back to products
+      </Link>
+      <section className={card}>
+        <h2 className="mb-2 font-semibold">Add a warehouse</h2>
+        <WarehouseForm />
+      </section>
+      <section className={card}>
+        <h2 className="mb-2 font-semibold">Your warehouses</h2>
+        {warehouses.length === 0 && <p className="text-sm text-zinc-500">No warehouses yet.</p>}
+        <ul className="divide-y divide-zinc-100">
+          {warehouses.map((w) => (
+            <li key={w.id} className="space-y-1 py-3">
+              <p className="text-sm text-zinc-500">
+                {w.available} available · {w.onOrder} on order
+              </p>
+              <WarehouseForm id={w.id} name={w.name} address={w.address} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    </Portal>
+  );
+}

@@ -31,6 +31,8 @@ model Company {
   shippingRule  ShippingRule?
   // As a dealer: its own inventory. No vendor can read it.
   dealerItems   DealerItem[]
+  customers     Customer[]
+  documents     Document[]
   dealerOrders  PurchaseOrder[] @relation("dealerOrders")
   vendorOrders  PurchaseOrder[] @relation("vendorOrders")
   salesOrders   SalesOrder[]
@@ -314,6 +316,68 @@ model Bill {
   paidAt           DateTime?
 
   @@index([dealerId, status, dueDate])
+}
+
+// A dealer's own customers, quotes and invoices. No vendor can read them.
+model Customer {
+  id        String     @id @default(cuid())
+  dealerId  String
+  dealer    Company    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  name      String
+  email     String     @default("")
+  phone     String     @default("")
+  address   String     @default("")
+  documents Document[]
+
+  @@index([dealerId, name])
+}
+
+enum DocumentKind {
+  QUOTE
+  INVOICE
+}
+
+model Document {
+  // Chosen when the form is opened, so a double submit can't make two.
+  id              String         @id @default(uuid())
+  dealerId        String
+  dealer          Company        @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  kind            DocumentKind
+  number          Int
+  customerId      String
+  customer        Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  // As it was when the document was made.
+  customerName    String
+  customerEmail   String         @default("")
+  customerPhone   String         @default("")
+  customerAddress String         @default("")
+  note            String         @default("")
+  subtotalCents   Int
+  // Hundredths of a percent.
+  taxBps          Int            @default(0)
+  taxCents        Int            @default(0)
+  totalCents      Int
+  createdAt       DateTime       @default(now())
+  // Set on an invoice made from a quote; unique, so a quote converts once.
+  convertedFromId String?        @unique
+  convertedFrom   Document?      @relation("conversion", fields: [convertedFromId], references: [id], onDelete: SetNull)
+  invoice         Document?      @relation("conversion")
+  lines           DocumentLine[]
+
+  @@unique([dealerId, kind, number])
+}
+
+model DocumentLine {
+  id             String   @id @default(cuid())
+  documentId     String
+  document       Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position       Int
+  modelNumber    String
+  description    String
+  quantity       Int
+  unitPriceCents Int
+  // True on invoice lines that took stock out of the dealer's inventory.
+  fromInventory  Boolean  @default(false)
 }
 
 model User {

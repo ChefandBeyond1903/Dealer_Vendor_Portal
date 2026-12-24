@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execSync, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { PrismaClient } from "@prisma/client";
 
 const PORT = 3456;
@@ -593,6 +594,92 @@ try {
   const paid = (await billsFor(order.id))[0];
   await post("/dealer/bills", north.cookie, billForm, {});
   check([paid.status, !!paid.paidAt, (await billsFor(order.id))[0].paidAt.getTime() === paid.paidAt.getTime()], ["PAID", true, true], "the dealer marks a bill paid, once");
+
+  // ---- Customers, quotes and invoices ----
+  /** The words drawn on a PDF. */
+  const pdfText = (buffer) => {
+    let out = "";
+    const raw = buffer.toString("latin1");
+    for (const [, body] of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+      let data = Buffer.from(body, "latin1");
+      try { data = inflateSync(data); } catch {}
+      for (const [, hex] of data.toString("latin1").matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(hex, "hex").toString("latin1") + "\n";
+    }
+    return out;
+  };
+  const addCustomer = (who, name) => press("/dealer/customers", who.cookie, ['name="address"'], { name, email: "", phone: "615-555-0100", address: "1 Main St" });
+  await addCustomer(north, "Joe's Diner");
+  await addCustomer(south, "South Cafe");
+  const joe = await db.customer.findFirst({ where: { dealerId: north.id } });
+  const southCafe = await db.customer.findFirst({ where: { dealerId: south.id } });
+  check([joe.name, (await text("/dealer/customers", south)).includes("Joe")], ["Joe's Diner", false], "a dealer creates customers that other dealers can't see");
+
+  // North's inventory: 6 fryers (sv-200), 1 table (sv-300).
+  const myFryer = await db.dealerItem.findFirst({ where: { dealerId: north.id, modelKey: "sv-200" } });
+  const mineNow = async () => (await db.dealerItem.findMany({ where: { dealerId: north.id }, orderBy: { modelKey: "asc" } })).map((i) => i.quantity);
+  const vendorProduct = async (modelKey) => (await find(modelKey)).id;
+  const builder = async (who, path) => {
+    const html = await (await get(path, who.cookie)).text();
+    const form = formsIn(html).find((x) => x.includes('name="kind"'));
+    return { path, form, id: form.match(/name="id" value="([^"]+)"/)[1] };
+  };
+  const save = (who, f, customer, lines, tax = "") => {
+    const fields = { customerId: customer.id, tax, note: "Thank you" };
+    lines.forEach(([ref, qty, price], i) => Object.assign(fields, { [`line_${i}_ref`]: ref, [`line_${i}_qty`]: qty, [`line_${i}_price`]: price }));
+    return post(f.path, who.cookie, f.form, fields);
+  };
+  const doc = (id) => db.document.findUnique({ where: { id }, include: { lines: { orderBy: { position: "asc" } } } });
+
+  const quoteForm = await builder(north, "/dealer/quotes/new");
+  const lines = [[`own:${myFryer.id}`, "2", "800"], [`vendor:${await vendorProduct("sv-100")}`, "1", "2,500.00"]];
+  await save(north, quoteForm, southCafe, lines);
+  await save(north, quoteForm, joe, [[`vendor:${(await db.product.findFirst({ where: { modelKey: "rival-9" } })).id}`, "1", "1"]]);
+  check(await doc(quoteForm.id), null, "another dealer's customer and unapproved products are refused");
+  await save(north, quoteForm, joe, lines, "10");
+  let quote = await doc(quoteForm.id);
+  check(
+    [quote.kind, quote.subtotalCents, quote.taxCents, quote.totalCents, await mineNow()],
+    ["QUOTE", 410000, 41000, 451000, [6, 1]],
+    "a quote mixes own and vendor products, adds tax and leaves inventory alone",
+  );
+
+  const quotePath = `/dealer/quotes/${quote.id}`;
+  const convertForm = formsIn(await (await get(quotePath, north.cookie)).text()).find((x) => x.includes('name="quoteId"'));
+  await post("/dealer", south.cookie, convertForm, {});
+  check(await db.document.count({ where: { kind: "INVOICE" } }), 0, "another dealer can't convert the quote");
+  await Promise.all([1, 2, 3].map(() => post(quotePath, north.cookie, convertForm, {})));
+  const invoices = await db.document.findMany({ where: { dealerId: north.id, kind: "INVOICE" }, include: { lines: { orderBy: { position: "asc" } } } });
+  check(
+    [invoices.length, invoices[0].convertedFromId, invoices[0].totalCents, invoices[0].lines.map((l) => l.fromInventory), await mineNow()],
+    [1, quote.id, 451000, [true, false], [4, 1]],
+    "one click makes one invoice and takes the stock from inventory once",
+  );
+
+  const invoiceForm = await builder(north, "/dealer/invoices/new");
+  const myTable = await db.dealerItem.findFirst({ where: { dealerId: north.id, modelKey: "sv-300" } });
+  let refused = await save(north, invoiceForm, joe, [[`own:${myFryer.id}`, "1", "800"], [`own:${myTable.id}`, "2", "200"]]);
+  check([(await refused.text()).includes("Only 1 of"), await doc(invoiceForm.id), await mineNow()], [true, null, [4, 1]], "an invoice for more than is on hand changes nothing");
+  // A vendor product with the same model number as an inventory item uses that item.
+  const fryerRef = `vendor:${await vendorProduct("sv-200")}`;
+  await Promise.all([1, 2].map(() => save(north, invoiceForm, joe, [[fryerRef, "3", "900"]])));
+  check([(await doc(invoiceForm.id)).totalCents, await mineNow()], [270000, [1, 1]], "an invoice reduces inventory once, even if submitted twice");
+
+  const quoteFile = await get(`/api/documents/${quote.id}/pdf`, north.cookie);
+  const words = pdfText(Buffer.from(await quoteFile.arrayBuffer()));
+  check(
+    [quoteFile.status, quoteFile.headers.get("content-type"), quoteFile.headers.get("content-disposition").startsWith("attachment")],
+    [200, "application/pdf", true],
+    "a quote downloads as a PDF",
+  );
+  check(["QUOTE 1001", "Joe's Diner", "sv-200", "SV-100", "$800.00", "Tax (10%)", "$4,510.00"].filter((s) => !words.includes(s)), [], "the quote PDF has the customer, lines and totals");
+  check(words.includes("$449.50"), false, "the PDF never shows the dealer's cost");
+  const invoicePdf = await get(`/api/documents/${invoiceForm.id}/pdf`, north.cookie);
+  check(pdfText(Buffer.from(await invoicePdf.arrayBuffer())).includes("INVOICE 1002"), true, "an invoice downloads as a PDF");
+  check(
+    [(await get(`/api/documents/${quote.id}/pdf`, south.cookie)).status, (await get(`/api/documents/${quote.id}/pdf`, vendor.cookie)).status, (await get(`/api/documents/${quote.id}/pdf`)).status],
+    [404, 404, 401],
+    "nobody else can download it",
+  );
 
   const southNow = await link(south);
   await decide(vendor, southNow.id, "DECLINED");

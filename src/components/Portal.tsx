@@ -33,6 +33,9 @@ export async function Portal({
           <Link href="/dealer/orders">Orders</Link>
           <Link href="/dealer/bills">Bills</Link>
           <Link href="/dealer/inventory">My inventory</Link>
+          <Link href="/dealer/customers">Customers</Link>
+          <Link href="/dealer/quotes">Quotes</Link>
+          <Link href="/dealer/invoices">Invoices</Link>
         </nav>
       )}
       <main className="w-full flex-1 space-y-4 p-4">

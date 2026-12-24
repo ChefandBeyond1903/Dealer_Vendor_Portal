@@ -241,6 +241,67 @@ export function getSalesOrder(viewer: Viewer, id: string) {
   });
 }
 
+/* A dealer's own customers, quotes and invoices. Always filtered by dealerId. */
+
+export function listCustomers(viewer: Viewer) {
+  return db.customer.findMany({ where: { dealerId: viewer.company.id }, orderBy: { name: "asc" } });
+}
+
+export function listDocuments(viewer: Viewer, kind: "QUOTE" | "INVOICE") {
+  return db.document.findMany({
+    where: { dealerId: viewer.company.id, kind },
+    include: { invoice: { select: { id: true, number: true } } },
+    orderBy: { number: "desc" },
+    take: PRODUCT_PAGE,
+  });
+}
+
+export function getDocument(viewer: Viewer, id: string) {
+  return db.document.findFirst({
+    where: { id, dealerId: viewer.company.id },
+    include: {
+      lines: { orderBy: { position: "asc" } },
+      invoice: { select: { id: true, number: true } },
+      convertedFrom: { select: { id: true, number: true } },
+    },
+  });
+}
+
+/**
+ * What a dealer can put on a quote or invoice: their own inventory, and active
+ * products of vendors that approved them (priced at list to start with).
+ */
+export async function listSellable(viewer: Viewer) {
+  const dealerId = viewer.company.id;
+  const [mine, theirs] = await Promise.all([
+    db.dealerItem.findMany({ where: { dealerId }, orderBy: { modelKey: "asc" } }),
+    db.product.findMany({
+      where: { active: true, vendor: { dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
+      select: { id: true, modelNumber: true, modelKey: true, description: true, listPriceCents: true, vendor: { select: { name: true } } },
+      orderBy: { modelKey: "asc" },
+    }),
+  ]);
+  const onHand = new Map(mine.map((i) => [i.modelKey, i.quantity]));
+  return [
+    ...mine.map((i) => ({
+      ref: `own:${i.id}`,
+      modelNumber: i.modelNumber,
+      description: i.description,
+      priceCents: i.priceCents ?? 0,
+      source: "My inventory",
+      onHand: i.quantity as number | null,
+    })),
+    ...theirs.map((p) => ({
+      ref: `vendor:${p.id}`,
+      modelNumber: p.modelNumber,
+      description: p.description,
+      priceCents: p.listPriceCents,
+      source: p.vendor.name,
+      onHand: onHand.get(p.modelKey) ?? null,
+    })),
+  ];
+}
+
 export const PRODUCT_PAGE = 200;
 
 /** Vendor side: the viewer's own catalog, optionally searched. */

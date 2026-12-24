@@ -83,6 +83,15 @@ and creates the dealer's bill in one transaction. The due date is the ship date
 if unset). Dealers receive shipped items into their inventory once, and mark
 bills paid on /dealer/bills.
 
+## Customers, quotes and invoices
+
+Dealers keep customers on /dealer/customers and make quotes and invoices from
+their own inventory or approved vendors' products, at prices they set, with an
+optional tax %. A quote becomes an invoice in one click. An invoice takes the
+quantities out of the dealer's inventory where the model number is in it (and is
+refused if there isn't enough); other lines don't touch inventory. Both download
+as PDF. Vendors can't see any of it, and PDFs never show the dealer's cost.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

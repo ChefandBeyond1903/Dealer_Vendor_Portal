@@ -225,6 +225,19 @@ try {
   check(await stockOf(nash), [9, 6, "2027-01-15"], "can't receive more than is on order");
   await post(stockPath, vendor.cookie, formOf(oldPage, nash, "onOrder"), { available: "99", onOrder: "10", eta: "" });
   check(await stockOf(nash), [9, 6, "2027-01-15"], "a page opened before the receipt can't overwrite it");
+  const dealerStock = async () => (await (await catalog(north)).json()).products.find((p) => p.modelNumber === "NEW-1").stock;
+  await db.product.update({ where: { id: made.id }, data: { active: true } });
+  check(
+    await dealerStock(),
+    [
+      { available: 2, onOrder: 0, eta: null, warehouse: { name: "Clarksville" } },
+      { available: 9, onOrder: 6, eta: "2027-01-15", warehouse: { name: "Nashville" } },
+    ],
+    "approved dealer sees exact stock per warehouse, and nothing else about it",
+  );
+  const dealerPage = await (await page(north)).text();
+  check(["Clarksville", "2027", "Nashville"].map((s) => dealerPage.includes(s)), [true, true, true], "stock shows on the dealer's page");
+  check((await catalog(south)).status, 404, "an unapproved dealer sees no stock");
   const receiveForm = formOf(oldPage, nash, "quantity");
   await Promise.all([1, 2].map(() => post(stockPath, vendor.cookie, receiveForm, { quantity: "6" })));
   check(await stockOf(nash), [15, 0, null], "a double submit receives only once, and clears the arrival date");

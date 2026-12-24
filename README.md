@@ -39,7 +39,8 @@ products show for approved dealers straight away.
 Vendors add warehouses on /vendor/warehouses. Each product's Stock page holds
 available, on order and estimated arrival per warehouse, and "Receive stock"
 moves on-order quantity to available. Every change is kept in
-/vendor/stock-history. Dealers can't see stock.
+/vendor/stock-history. Approved dealers see the exact available and on-order
+quantities and arrival dates per warehouse for active products, but not the history.
 
 ## Keeping companies apart
 

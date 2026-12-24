@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Portal } from "@/components/Portal";
 import { getApprovedCatalog, requireCompanyType } from "@/lib/dal";
+import { DealerStock } from "@/components/DealerStock";
 import { ProductDetails } from "@/components/ProductDetails";
 
 export default async function VendorCatalogPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,8 +20,9 @@ export default async function VendorCatalogPage({ params }: { params: Promise<{ 
         {vendor.products.length === 0 && <p className="text-sm text-zinc-500">No products yet.</p>}
         <ul className="divide-y divide-zinc-100 text-sm">
           {vendor.products.map((p) => (
-            <li key={p.id} className="flex py-2">
+            <li key={p.id} className="py-2">
               <ProductDetails product={p} />
+              <DealerStock stock={p.stock} />
             </li>
           ))}
         </ul>

@@ -142,12 +142,24 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
       id: true,
       name: true,
       // Read live, so a product shows up as soon as the vendor makes it active.
-      products: { where: { active: true }, select: productFields, orderBy: { modelKey: "asc" } },
+      products: {
+        where: { active: true },
+        select: {
+          ...productFields,
+          // Quantities and arrival date only — not history, notes or addresses.
+          stock: {
+            where: { OR: [{ available: { gt: 0 } }, { onOrder: { gt: 0 } }] },
+            select: { available: true, onOrder: true, eta: true, warehouse: { select: { name: true } } },
+            orderBy: { warehouse: { nameKey: "asc" } },
+          },
+        },
+        orderBy: { modelKey: "asc" },
+      },
     },
   });
 }
 
-/* Stock is the vendor's own business: nothing here is readable by dealers. */
+/* The functions below are for the vendor; dealers get stock only via getApprovedCatalog. */
 
 export async function listWarehouses(viewer: Viewer) {
   const vendorId = viewer.company.id;

@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
@@ -35,45 +34,6 @@ export async function decideAccess(form: FormData): Promise<void> {
   await db.connection.updateMany({
     where: { id: String(form.get("connectionId") ?? ""), vendorId: viewer.company.id },
     data: { status, decidedAt: new Date() },
-  });
-  revalidatePath("/vendor");
-}
-
-export type ProductState = { error?: string };
-
-const productSchema = z.object({
-  sku: z.string().trim().min(1, "Enter a SKU.").max(60),
-  name: z.string().trim().min(1, "Enter a product name.").max(200),
-  description: z.string().trim().max(1000).default(""),
-  price: z
-    .string()
-    .trim()
-    .regex(/^\d{1,7}(\.\d{1,2})?$/, "Enter a price like 199.99."),
-});
-
-export async function addProduct(_: ProductState, form: FormData): Promise<ProductState> {
-  const viewer = await requireCompanyType("VENDOR");
-  const parsed = productSchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { price, ...d } = parsed.data;
-  try {
-    await db.product.create({
-      data: { ...d, priceCents: Math.round(Number(price) * 100), vendorId: viewer.company.id },
-    });
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return { error: "You already have a product with that SKU." };
-    }
-    throw err;
-  }
-  revalidatePath("/vendor");
-  return {};
-}
-
-export async function deleteProduct(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("VENDOR");
-  await db.product.deleteMany({
-    where: { id: String(form.get("productId") ?? ""), vendorId: viewer.company.id },
   });
   revalidatePath("/vendor");
 }

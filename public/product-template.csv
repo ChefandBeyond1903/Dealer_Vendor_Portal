@@ -1,0 +1,2 @@
+model_number,description,list_price,map_price,umrp,weight_lb,width_in,depth_in,height_in,active
+ABC-100,"Example product, delete this row",199.99,179.99,189.99,25,24,18,36,yes

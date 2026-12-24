@@ -36,15 +36,15 @@ async function sampleCatalog() {
   const id = async (name: string) =>
     (await db.company.findUniqueOrThrow({ where: { nameKey: name.toLowerCase() } })).id;
   const vendorId = await id("Sample Vendor Co");
-  for (const [sku, name, priceCents] of [
+  for (const [modelNumber, description, listPriceCents] of [
     ["SV-100", "Sample Reach-In Refrigerator", 219900],
     ["SV-200", "Sample Gas Fryer", 89900],
     ["SV-300", "Sample Work Table", 21500],
   ] as const) {
     await db.product.upsert({
-      where: { vendorId_sku: { vendorId, sku } },
+      where: { vendorId_modelKey: { vendorId, modelKey: modelNumber.toLowerCase() } },
       update: {},
-      create: { vendorId, sku, name, priceCents },
+      create: { vendorId, modelNumber, modelKey: modelNumber.toLowerCase(), description, listPriceCents },
     });
   }
   for (const [dealer, status] of [["North Dealer", "APPROVED"], ["South Dealer", "PENDING"]] as const) {

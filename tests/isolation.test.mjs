@@ -136,6 +136,65 @@ try {
   check(await press("/dealer", north.cookie, [`value="${rivalId}"`]), true, "dealer can request access");
   check((await db.connection.findFirst({ where: { vendorId: rivalId, dealerId: north.id } })).status, "PENDING", "the request waits for the vendor");
 
+  // Products. North is approved, South is not.
+  const find = (modelKey) => db.product.findFirst({ where: { vendorId: vendor.id, modelKey }, include: { specSheet: true } });
+  const dealerModels = async () => (await (await catalog(north)).json()).products.map((p) => p.modelNumber);
+  const pdf = (text = "%PDF-1.4 test") => new File([text], "sheet.pdf", { type: "application/pdf" });
+  const fields = { modelNumber: "NEW-1", description: "Test ice maker", listPriceCents: "$1,299.50", mapPriceCents: "1199", umrpCents: "", weightLb: "85.5", widthIn: "30", depthIn: "24", heightIn: "40", active: "on" };
+  const saveNew = (extra) => press("/vendor/products/new", vendor.cookie, ['name="modelNumber"'], { ...fields, ...extra });
+
+  await saveNew({ specSheet: pdf("<html>not a pdf</html>") });
+  check(await find("new-1"), null, "a file that isn't a PDF is refused");
+  await saveNew({ listPriceCents: "abc" });
+  check(await find("new-1"), null, "a bad price is refused");
+  await saveNew({ specSheet: pdf() });
+  let made = await find("new-1");
+  check(
+    [made.listPriceCents, made.mapPriceCents, made.umrpCents, made.weightLb, made.heightIn, made.specSheet.fileName],
+    [129950, 119900, null, 85.5, 40, "sheet.pdf"],
+    "vendor adds a product with all its fields and a spec sheet",
+  );
+  check((await dealerModels()).includes("NEW-1"), true, "a new active product appears for the approved dealer");
+
+  const sheet = (who) => get(`/api/products/${made.id}/specsheet`, who?.cookie);
+  const got = await sheet(north);
+  check([got.status, got.headers.get("content-type"), await got.text()], [200, "application/pdf", "%PDF-1.4 test"], "approved dealer can open the spec sheet");
+  check((await sheet(vendor)).status, 200, "the vendor can open it too");
+  check([(await sheet(south)).status, (await sheet(rival)).status, (await sheet()).status], [404, 404, 401], "nobody else can open the spec sheet");
+
+  const editPath = `/vendor/products/${made.id}`;
+  const edit = (extra) => press(editPath, vendor.cookie, ['name="modelNumber"'], { ...fields, ...extra });
+  const editForm = (await (await get(editPath, vendor.cookie)).text()).match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*name="modelNumber"[\s\S]*?<\/form>/)[0];
+  await post(editPath, rival.cookie, editForm, { ...fields, description: "Hijacked" });
+  check((await find("new-1")).description, "Test ice maker", "another vendor can't edit the product");
+  check((await get(editPath, rival.cookie)).status !== 200 || !(await (await get(editPath, rival.cookie)).text()).includes("Test ice maker"), true, "or even see its edit page");
+
+  await edit({ description: "Edited ice maker", active: "" });
+  made = await find("new-1");
+  check([made.description, made.active, made.specSheet.fileName], ["Edited ice maker", false, "sheet.pdf"], "vendor edits and deactivates; the spec sheet stays");
+  check([(await dealerModels()).includes("NEW-1"), (await sheet(north)).status], [false, 404], "an inactive product is hidden from dealers");
+
+  const search = async (q) => (await (await get(`/vendor?q=${q}`, vendor.cookie)).text());
+  const hit = await search("ice%20maker");
+  check([hit.includes("NEW-1"), hit.includes("SV-200")], [true, false], "search by description");
+  check((await search("sv-2")).includes("Sample Gas Fryer"), true, "search by model number ignores capitals");
+
+  const upload = (csv) => press("/vendor/products/import", vendor.cookie, ['name="file"'], { file: new File([csv], "p.csv", { type: "text/csv" }) });
+  await upload("model_number,description,list_price\r\nCSV-1,Good row,10\r\nCSV-2,Bad row,ten\r\n");
+  check(await find("csv-1"), null, "one bad row means nothing is imported");
+  await upload('Model Number,Description,List Price,MAP,Weight\r\nCSV-1,"Sink, 24"" wide","1,050.00",999,40\r\nnew-1,,1400,,\r\n');
+  const csv1 = await find("csv-1");
+  check([csv1.description, csv1.listPriceCents, csv1.mapPriceCents, csv1.weightLb], ['Sink, 24" wide', 105000, 99900, 40], "CSV import adds products");
+  made = await find("new-1");
+  check([made.listPriceCents, made.description, made.mapPriceCents], [140000, "Edited ice maker", 119900], "CSV updates by model number and blank cells change nothing");
+  check((await dealerModels()).includes("CSV-1"), true, "imported products appear for the dealer");
+
+  await edit({ specSheet: pdf("%PDF-1.4" + "x".repeat(8 * 1024 * 1024)) });
+  check((await (await sheet(vendor)).arrayBuffer()).byteLength, 8 + 8 * 1024 * 1024, "an 8 MB spec sheet uploads and replaces the old one");
+
+  check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${made.id}"`]), true, "vendor has a Delete button");
+  check([await find("new-1"), await db.specSheet.count({ where: { productId: made.id } })], [null, 0], "delete removes the product and its spec sheet");
+
   const stamp = Date.now();
   const taken = await submit("/signup", { name: "Intruder", companyName: "north dealer", companyType: "DEALER", email: `x${stamp}@example.com`, password });
   check([taken.cookie, taken.body.includes("already registered")], [undefined, true], "can't join a company by typing its name");

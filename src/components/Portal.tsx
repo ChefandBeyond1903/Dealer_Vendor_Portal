@@ -6,10 +6,12 @@ export async function Portal({
   viewer,
   title,
   children,
+  hidePeople,
 }: {
   viewer: Viewer;
   title: string;
   children?: React.ReactNode;
+  hidePeople?: boolean;
 }) {
   const people = await listColleagues(viewer);
   return (
@@ -25,16 +27,18 @@ export async function Portal({
       </header>
       <main className="w-full flex-1 space-y-4 p-4">
         {children}
-        <section className="rounded-lg border border-zinc-200 bg-white p-4">
-          <h2 className="mb-2 font-semibold">People at {viewer.company.name}</h2>
-          <ul className="divide-y divide-zinc-100 text-sm">
-            {people.map((p) => (
-              <li key={p.id} className="py-1.5">
-                {p.name} <span className="text-zinc-500">· {p.email}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {!hidePeople && (
+          <section className="rounded-lg border border-zinc-200 bg-white p-4">
+            <h2 className="mb-2 font-semibold">People at {viewer.company.name}</h2>
+            <ul className="divide-y divide-zinc-100 text-sm">
+              {people.map((p) => (
+                <li key={p.id} className="py-1.5">
+                  {p.name} <span className="text-zinc-500">· {p.email}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </>
   );

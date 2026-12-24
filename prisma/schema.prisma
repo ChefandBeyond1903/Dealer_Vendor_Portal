@@ -49,16 +49,35 @@ model Connection {
 }
 
 model Product {
-  id          String   @id @default(cuid())
-  vendorId    String
-  vendor      Company  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  sku         String
-  name        String
-  description String   @default("")
-  priceCents  Int
-  createdAt   DateTime @default(now())
+  id             String     @id @default(cuid())
+  vendorId       String
+  vendor         Company    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  modelNumber    String
+  // Lower-cased model number: one of each per vendor, whatever the capitals.
+  modelKey       String
+  description    String
+  listPriceCents Int
+  mapPriceCents  Int?
+  umrpCents      Int?
+  weightLb       Float?
+  widthIn        Float?
+  depthIn        Float?
+  heightIn       Float?
+  // Only active products reach dealers.
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  specSheet      SpecSheet?
 
-  @@unique([vendorId, sku])
+  @@unique([vendorId, modelKey])
+}
+
+// Kept apart from Product so lists never load the file contents.
+model SpecSheet {
+  productId String  @id
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fileName  String
+  data      Bytes
 }
 
 model User {

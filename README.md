@@ -28,6 +28,12 @@ asks from /dealer; the vendor approves, declines or later removes them on
 /vendor. Sample data: North Dealer is approved by Sample Vendor Co, South
 Dealer is waiting.
 
+## Products
+
+Vendors add, edit, delete and search products on /vendor, attach a spec sheet PDF
+(10 MB at most) and import a CSV (template: public/product-template.csv). Active
+products show for approved dealers straight away.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the
@@ -38,4 +44,7 @@ private data must filter on it. `npm run build && npm test` checks this.
 
 - Move from the local SQLite file to a hosted Postgres database.
 - Don't run the seed; its passwords are public.
+- Move spec sheets to file storage (e.g. Supabase Storage) uploaded directly from
+  the browser. They are in the database now, and hosts such as Vercel reject
+  requests over about 4.5 MB.
 - Add email verification and password reset.

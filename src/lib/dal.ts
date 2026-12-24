@@ -54,9 +54,59 @@ export function listDealerRequests(viewer: Viewer) {
   });
 }
 
-/** Vendor side: the viewer's own catalog. */
-export function listOwnProducts(viewer: Viewer) {
-  return db.product.findMany({ where: { vendorId: viewer.company.id }, orderBy: { name: "asc" } });
+const productFields = {
+  id: true,
+  modelNumber: true,
+  description: true,
+  listPriceCents: true,
+  mapPriceCents: true,
+  umrpCents: true,
+  weightLb: true,
+  widthIn: true,
+  depthIn: true,
+  heightIn: true,
+  active: true,
+  specSheet: { select: { fileName: true } },
+} as const;
+
+export const PRODUCT_PAGE = 200;
+
+/** Vendor side: the viewer's own catalog, optionally searched. */
+export async function searchOwnProducts(viewer: Viewer, q: string) {
+  // SQLite's "contains" ignores capitals; on Postgres add mode: "insensitive".
+  const where = {
+    vendorId: viewer.company.id,
+    ...(q && { OR: [{ modelNumber: { contains: q } }, { description: { contains: q } }] }),
+  };
+  const [products, total] = await Promise.all([
+    db.product.findMany({ where, select: productFields, orderBy: { modelKey: "asc" }, take: PRODUCT_PAGE }),
+    db.product.count({ where }),
+  ]);
+  return { products, total };
+}
+
+/** Vendor side: one of the viewer's own products, or null. */
+export function getOwnProduct(viewer: Viewer, id: string) {
+  return db.product.findFirst({ where: { id, vendorId: viewer.company.id }, select: productFields });
+}
+
+/**
+ * A spec sheet, for the vendor that owns it, or for an approved dealer while
+ * the product is active. Null for everyone else.
+ */
+export function getSpecSheet(viewer: Viewer, productId: string) {
+  return db.specSheet.findFirst({
+    where: {
+      productId,
+      product:
+        viewer.company.type === "VENDOR"
+          ? { vendorId: viewer.company.id }
+          : {
+              active: true,
+              vendor: { dealerLinks: { some: { dealerId: viewer.company.id, status: "APPROVED" } } },
+            },
+    },
+  });
 }
 
 /**
@@ -91,10 +141,8 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
     select: {
       id: true,
       name: true,
-      products: {
-        select: { id: true, sku: true, name: true, description: true, priceCents: true },
-        orderBy: { name: "asc" },
-      },
+      // Read live, so a product shows up as soon as the vendor makes it active.
+      products: { where: { active: true }, select: productFields, orderBy: { modelKey: "asc" } },
     },
   });
 }

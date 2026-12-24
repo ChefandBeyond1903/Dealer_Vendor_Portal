@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { logout } from "@/app/actions";
+import { Nav } from "@/components/Nav";
 import { listColleagues, type Viewer } from "@/lib/dal";
 
 /** The signed-in frame shared by the vendor and dealer areas. */
@@ -17,33 +16,14 @@ export async function Portal({
   const people = await listColleagues(viewer);
   return (
     <>
-      <header className="flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-white px-4 py-3">
-        <span className="font-semibold">{title}</span>
-        <span className="text-sm text-zinc-500">
-          {viewer.company.name} · {viewer.name}
-        </span>
-        {viewer.company.type !== "ADMIN" && (
-          <Link href="/settings" className="ml-auto text-sm text-indigo-600 underline">
-            Settings
-          </Link>
-        )}
-        <form action={logout} className={viewer.company.type === "ADMIN" ? "ml-auto" : ""}>
-          <button className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm">Sign out</button>
-        </form>
-      </header>
-      {viewer.company.type === "DEALER" && viewer.company.status === "APPROVED" && (
-        <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-zinc-200 bg-white px-4 py-2 text-sm text-indigo-600">
-          <Link href="/dealer">Vendors</Link>
-          <Link href="/dealer/catalog">Catalog</Link>
-          <Link href="/dealer/orders">Orders</Link>
-          <Link href="/dealer/bills">Bills</Link>
-          <Link href="/dealer/inventory">My inventory</Link>
-          <Link href="/dealer/customers">Customers</Link>
-          <Link href="/dealer/quotes">Quotes</Link>
-          <Link href="/dealer/invoices">Invoices</Link>
-        </nav>
-      )}
+      <Nav
+        kind={viewer.company.type}
+        approved={viewer.company.status === "APPROVED"}
+        company={viewer.company.name}
+        person={viewer.name}
+      />
       <main className="w-full flex-1 space-y-4 p-4">
+        <p className="sr-only">{title}</p>
         {children}
         {!hidePeople && (
           <section className="rounded-lg border border-zinc-200 bg-white p-4">

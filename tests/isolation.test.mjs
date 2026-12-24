@@ -259,6 +259,63 @@ try {
   check((await get(stockPath, north.cookie)).headers.get("location"), "/dealer", "a dealer can't open the stock page");
   check((await (await get("/vendor/stock-history", vendor.cookie)).text()).includes("Received"), true, "vendor can view the history");
 
+  // Buying groups and discounts. SV-100 lists at 2199.00, SV-300 at 215.00.
+  const prices = async (who) =>
+    Object.fromEntries((await (await catalog(who)).json()).products.map((p) => [p.modelNumber, p.netCostCents]));
+  await db.connection.updateMany({ where: { vendorId: vendor.id, dealerId: south.id }, data: { status: "APPROVED" } });
+  check((await prices(north))["SV-100"], 219900, "with no discount the cost is list price");
+
+  const addGroup = (who, name, discount) => press("/vendor/pricing", who.cookie, ['name="name"', 'name="discount"'], { name, discount });
+  await addGroup(vendor, "Gold Group", "12.5");
+  await addGroup(vendor, "Too Much", "101");
+  const groups = await db.buyingGroup.findMany({ where: { vendorId: vendor.id } });
+  check(groups.map((g) => [g.name, g.discountBps]), [["Gold Group", 1250]], "vendor creates a group; over 100% is refused");
+  const gold = groups[0];
+
+  const northLink = await link(north);
+  const southLinkNow = await link(south);
+  const assign = (connection, groupId, discount) =>
+    press("/vendor/pricing", vendor.cookie, [`value="${connection.id}"`], { groupId, discount });
+  await assign(northLink, gold.id, "");
+  check([(await prices(north))["SV-100"], (await prices(north))["SV-300"]], [192413, 18813], "the group discount sets the net cost, rounded to the cent");
+  check((await prices(south))["SV-100"], 219900, "a dealer outside the group is unaffected");
+
+  await assign(northLink, gold.id, "25");
+  check((await prices(north))["SV-100"], 164925, "a dealer discount overrides the group discount");
+  await assign(northLink, gold.id, "0");
+  check((await prices(north))["SV-100"], 219900, "even a 0% dealer discount overrides the group");
+  await assign(northLink, gold.id, "25");
+  await assign(southLinkNow, "", "5");
+  check([(await prices(north))["SV-100"], (await prices(south))["SV-100"]], [164925, 208905], "each dealer gets only their own net cost");
+
+  const northJson = JSON.stringify(await (await catalog(north)).json());
+  const northHtml = await (await page(north)).text();
+  check(
+    ["discountBps", "groupId", "Gold Group", gold.id, "208905", "2,089.05"].filter((s) => northJson.includes(s) || northHtml.includes(s)),
+    [],
+    "a dealer is never sent discounts, groups or another dealer's price",
+  );
+  check(northHtml.includes("$1,649.25"), true, "the dealer's page shows their cost");
+
+  // Another vendor can neither change this pricing nor lend it a group.
+  const pricingHtml = await (await get("/vendor/pricing", vendor.cookie)).text();
+  const northForm = [...pricingHtml.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes(northLink.id));
+  await post("/vendor", rival.cookie, northForm, { groupId: "", discount: "99" });
+  check((await link(north)).discountBps, 2500, "another vendor can't change a dealer's discount");
+  await addGroup(rival, "Rival Group", "50");
+  const rivalGroup = await db.buyingGroup.findFirst({ where: { nameKey: "rival group" } });
+  await assign(northLink, rivalGroup.id, "");
+  check((await link(north)).groupId, gold.id, "a vendor can't use another vendor's group");
+  check((await get("/vendor/pricing", north.cookie)).headers.get("location"), "/dealer", "a dealer can't open pricing");
+
+  await assign(northLink, gold.id, "");
+  await press("/vendor/pricing", vendor.cookie, [`value="${gold.id}"`, "Delete group"]);
+  check([(await link(north)).groupId, (await prices(north))["SV-100"]], [null, 219900], "deleting a group removes its discount");
+
+  const southNow = await link(south);
+  await decide(vendor, southNow.id, "DECLINED");
+  check((await link(south)).discountBps, null, "removing a dealer forgets their discount");
+
   check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${made.id}"`]), true, "vendor has a Delete button");
   check([await find("new-1"), await db.specSheet.count({ where: { productId: made.id } })], [null, 0], "delete removes the product and its spec sheet");
   const kept = await db.stockChange.findMany({ where: { vendorId: vendor.id, modelNumber: "NEW-1" } });

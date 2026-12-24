@@ -27,6 +27,7 @@ model Company {
   vendorLinks   Connection[] @relation("dealer")
   warehouses    Warehouse[]
   stockChanges  StockChange[]
+  buyingGroups  BuyingGroup[]
 }
 
 enum ConnectionStatus {
@@ -45,6 +46,12 @@ model Connection {
   status      ConnectionStatus @default(PENDING)
   requestedAt DateTime         @default(now())
   decidedAt   DateTime?
+  // This vendor's pricing for this dealer. Discounts are in hundredths of a
+  // percent off list (1250 = 12.5%).
+  groupId     String?
+  group       BuyingGroup?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  // Set only when the dealer has their own discount; it beats the group's.
+  discountBps Int?
 
   @@unique([vendorId, dealerId])
   @@index([dealerId])
@@ -144,6 +151,18 @@ model StockChange {
 
   @@index([vendorId, createdAt])
   @@index([productId, createdAt])
+}
+
+model BuyingGroup {
+  id          String       @id @default(cuid())
+  vendorId    String
+  vendor      Company      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  name        String
+  nameKey     String
+  discountBps Int
+  dealers     Connection[]
+
+  @@unique([vendorId, nameKey])
 }
 
 model User {

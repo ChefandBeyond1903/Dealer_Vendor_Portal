@@ -42,6 +42,13 @@ moves on-order quantity to available. Every change is kept in
 /vendor/stock-history. Approved dealers see the exact available and on-order
 quantities and arrival dates per warehouse for active products, but not the history.
 
+## Dealer pricing
+
+On /vendor/pricing a vendor creates buying groups and gives approved dealers a
+group (one per vendor) and, if wanted, their own discount off list, which
+overrides the group's. Net cost is calculated on the server; dealers never
+receive discounts, group names or anyone else's prices.
+
 ## Keeping companies apart
 
 All company data is read through `src/lib/dal.ts`. The company id comes from the

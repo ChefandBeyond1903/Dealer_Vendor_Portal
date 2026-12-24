@@ -33,7 +33,12 @@ export async function decideAccess(form: FormData): Promise<void> {
   // Filtering on vendorId means a vendor can only decide its own requests.
   await db.connection.updateMany({
     where: { id: String(form.get("connectionId") ?? ""), vendorId: viewer.company.id },
-    data: { status, decidedAt: new Date() },
+    data: {
+      status,
+      decidedAt: new Date(),
+      // Removing a dealer forgets their pricing, so it can't come back unnoticed.
+      ...(status === "DECLINED" && { groupId: null, discountBps: null }),
+    },
   });
   revalidatePath("/vendor");
 }

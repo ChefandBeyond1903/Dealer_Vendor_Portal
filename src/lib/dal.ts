@@ -3,6 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
+import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
 
 /*
@@ -132,7 +133,7 @@ export async function listVendorsFor(viewer: Viewer) {
  */
 export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
   if (viewer.company.type !== "DEALER") return null;
-  return db.company.findFirst({
+  const vendor = await db.company.findFirst({
     where: {
       id: vendorId,
       type: "VENDOR",
@@ -141,6 +142,11 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
     select: {
       id: true,
       name: true,
+      // Only this dealer's row, used here to price and then dropped.
+      dealerLinks: {
+        where: { dealerId: viewer.company.id },
+        select: { discountBps: true, group: { select: { discountBps: true } } },
+      },
       // Read live, so a product shows up as soon as the vendor makes it active.
       products: {
         where: { active: true },
@@ -155,6 +161,43 @@ export async function getApprovedCatalog(viewer: Viewer, vendorId: string) {
         },
         orderBy: { modelKey: "asc" },
       },
+    },
+  });
+  if (!vendor) return null;
+  // What leaves this function carries the net cost, never the discount or group.
+  const { dealerLinks, products, ...rest } = vendor;
+  const bps = effectiveDiscount(dealerLinks[0]);
+  return {
+    ...rest,
+    products: products.map((p) => ({ ...p, netCostCents: netCost(p.listPriceCents, bps) })),
+  };
+}
+
+/** Vendor side: buying groups with how many approved dealers are in each. */
+export function listBuyingGroups(viewer: Viewer) {
+  return db.buyingGroup.findMany({
+    where: { vendorId: viewer.company.id },
+    orderBy: { nameKey: "asc" },
+    select: {
+      id: true,
+      name: true,
+      discountBps: true,
+      _count: { select: { dealers: { where: { status: "APPROVED" } } } },
+    },
+  });
+}
+
+/** Vendor side: the discount settings of each approved dealer. */
+export function listDealerPricing(viewer: Viewer) {
+  return db.connection.findMany({
+    where: { vendorId: viewer.company.id, status: "APPROVED" },
+    orderBy: { dealer: { nameKey: "asc" } },
+    select: {
+      id: true,
+      groupId: true,
+      discountBps: true,
+      group: { select: { discountBps: true } },
+      dealer: { select: { name: true } },
     },
   });
 }

@@ -13,12 +13,15 @@ type Product = {
   heightIn: number | null;
   active: boolean;
   specSheet: { fileName: string } | null;
+  /** Set only in the dealer's view. */
+  netCostCents?: number;
 };
 
 /** One product in a list. Wraps, so it fits a phone without side scrolling. */
 export function ProductDetails({ product: p, showStatus }: { product: Product; showStatus?: boolean }) {
   const size = [p.widthIn, p.depthIn, p.heightIn];
   const facts = [
+    p.netCostCents != null && ["Your cost", formatMoney(p.netCostCents)],
     ["List", formatMoney(p.listPriceCents)],
     p.mapPriceCents != null && ["MAP", formatMoney(p.mapPriceCents)],
     p.umrpCents != null && ["UMRP", formatMoney(p.umrpCents)],

@@ -19,6 +19,7 @@ const warehouseSchema = z.object({
   state: z.string().trim().max(40).default(""),
   zip: z.string().trim().max(20).default(""),
   phone: z.string().trim().max(40).default(""),
+  fax: z.string().trim().max(40).default(""),
   email: z.union([z.literal(""), z.email("Enter a valid email address.")]).default(""),
   address: z.string().trim().max(200).default(""),
 });

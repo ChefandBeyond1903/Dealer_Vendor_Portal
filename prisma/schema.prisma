@@ -159,6 +159,7 @@ model Warehouse {
   state        String        @default("")
   zip          String        @default("")
   phone        String        @default("")
+  fax          String        @default("")
   email        String        @default("")
   purchases    SupplierPurchase[]
 

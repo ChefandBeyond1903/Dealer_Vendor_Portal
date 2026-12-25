@@ -29,7 +29,7 @@ export default async function WarehousesPage() {
                 {w.available} available · {w.onOrder} on order
               </p>
               {viewer.warehouseId ? (
-                <p className="text-sm font-medium">{[w.name, w.address, w.city, w.state, w.zip, w.phone, w.email].filter(Boolean).join(" · ")}</p>
+                <p className="text-sm font-medium">{[w.name, w.address, w.city, w.state, w.zip, w.phone, w.fax && `Fax ${w.fax}`, w.email].filter(Boolean).join(" · ")}</p>
               ) : (
                 <WarehouseForm store={w} />
               )}

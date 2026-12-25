@@ -677,7 +677,7 @@ export function listWarehouseNames(viewer: Viewer) {
 export async function listWarehouses(viewer: Viewer) {
   const vendorId = viewer.company.id;
   const [warehouses, totals] = await Promise.all([
-    db.warehouse.findMany({ where: { vendorId, id: only(viewer) }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true, city: true, state: true, zip: true, phone: true, email: true } }),
+    db.warehouse.findMany({ where: { vendorId, id: only(viewer) }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true, city: true, state: true, zip: true, phone: true, fax: true, email: true } }),
     db.stock.groupBy({ by: ["warehouseId"], where: { warehouseId: only(viewer), warehouse: { vendorId } }, _sum: { available: true, onOrder: true } }),
   ]);
   return warehouses.map((w) => {

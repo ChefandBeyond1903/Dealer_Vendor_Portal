@@ -11,11 +11,12 @@ function Message({ state }: { state: StockState }) {
   return state.done ? <p className="text-sm text-green-700">{state.done}</p> : null;
 }
 
-type Store = { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; email: string };
+type Store = { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; fax: string; email: string };
 
 const STORE_FIELDS = [
   ["name", "Name", "sm:col-span-2"],
-  ["phone", "Phone", "sm:col-span-2"],
+  ["phone", "Phone", "sm:col-span-1"],
+  ["fax", "Fax", "sm:col-span-1"],
   ["email", "Email", "sm:col-span-2"],
   ["address", "Street address", "sm:col-span-3"],
   ["city", "City", "sm:col-span-1"],

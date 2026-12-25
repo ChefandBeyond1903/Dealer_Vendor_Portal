@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ListHeader } from "@/components/ListToolbar";
 import { Pager } from "@/components/Pager";
@@ -14,7 +15,6 @@ import { useSort } from "@/lib/useSort";
 
 export type VendorInvoiceRow = {
   orderId: string;
-  salesOrderId: string;
   invoiceNumber: string;
   dealer: string;
   salesOrder: number;
@@ -31,6 +31,7 @@ const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "U
 const show = (d: string) => (d ? day.format(new Date(d)) : "—");
 
 export function VendorInvoiceTable({ rows }: { rows: VendorInvoiceRow[] }) {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const matching = rows.filter(
     (r) => !q.trim() || matchesSearch(q.trim(), [r.invoiceNumber, r.dealer, `SO ${r.salesOrder}`, `PO ${r.po}`]),
@@ -68,8 +69,10 @@ export function VendorInvoiceTable({ rows }: { rows: VendorInvoiceRow[] }) {
               <EmptyRow colSpan={8}>No invoices yet.</EmptyRow>
             ) : (
               pg.pageItems.map((r) => (
-                <tr key={r.orderId} className="hover:bg-zinc-50">
-                  <td className="px-4 py-2.5 font-medium">{r.invoiceNumber}</td>
+                <tr key={r.orderId} onClick={() => router.push(`/vendor/invoices/${r.orderId}`)} className="cursor-pointer hover:bg-zinc-50">
+                  <td className="px-4 py-2.5 font-medium">
+                    <Link href={`/vendor/invoices/${r.orderId}`}>{r.invoiceNumber}</Link>
+                  </td>
                   <td className="px-4 py-2.5">{r.dealer}</td>
                   <td className="px-4 py-2.5 text-zinc-500">
                     SO {r.salesOrder} · PO {r.po}
@@ -78,9 +81,9 @@ export function VendorInvoiceTable({ rows }: { rows: VendorInvoiceRow[] }) {
                   <td className="px-4 py-2.5 text-zinc-500">{termsLabel(r.termsDays)}</td>
                   <td className="px-4 py-2.5 text-zinc-500">{show(r.due)}</td>
                   <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatMoney(r.totalCents)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                    <Link href={`/vendor/orders/${r.salesOrderId}`} className="btn-ghost text-xs text-indigo-600">
-                      Edit
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                    <Link href={`/vendor/invoices/${r.orderId}`} className="btn-ghost text-xs text-indigo-600">
+                      View
                     </Link>
                     <a href={`/api/orders/${r.orderId}/invoice`} className="btn-ghost text-xs text-indigo-600">
                       PDF

@@ -634,6 +634,10 @@ try {
   const invoiceOf = (who) => get(`/api/orders/${order.id}/invoice`, who.cookie);
   check([(await invoiceOf(vendor)).status, (await invoiceOf(north)).status, (await invoiceOf(south)).status, (await invoiceOf(rival)).status], [200, 200, 404, 404], "only the two parties can download it");
   check(pdfText(Buffer.from(await (await invoiceOf(north)).arrayBuffer())).includes(firstNumber), true, "the number is printed on it");
+  const viewPath = `/vendor/invoices/${order.id}`;
+  const viewed = await text(viewPath, vendor);
+  check(["Bill to", "Shipping &amp; tax", firstNumber].filter((s) => !viewed.includes(s)), [], "the vendor opens the invoice itself");
+  check((await get(viewPath, rival.cookie)).status, 404, "another vendor can't open it");
   const salePath = `/vendor/orders/${(await saleOf(order)).id}`;
   const numberForm = formsIn(await (await get(salePath, vendor.cookie)).text()).find((x) => x.includes('name="invoiceNumber"'));
   await post(salePath, rival.cookie, numberForm, { invoiceNumber: "HACK-1" });

@@ -145,5 +145,5 @@ private data must filter on it. `npm run build && npm test` checks this.
 ## Vendor invoices
 
 - Shipping a sales order makes the invoice. It is numbered automatically (INV-1001, then one after the last), or type your own on Save and Ship, and change it later on the sales order.
-- Vendors find them under **Sales > Invoices**. The dealer downloads the same PDF from the purchase order or the bill, and the bill carries the invoice number.
+- Vendors find them under **Sales > Invoices**, and open one in the same full-width view the dealer has for quotes and invoices (the POS layout). The dealer downloads the same PDF from the purchase order or the bill, and the bill carries the invoice number.
 

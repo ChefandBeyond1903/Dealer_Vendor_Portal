@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { setInvoiceNumber, type OrderState } from "@/app/orders";
 
 /** The invoice on a shipped sales order: its number can be changed, and it prints. */
-export function InvoiceNumberForm({ orderId, number }: { orderId: string; number: string }) {
+export function InvoiceNumberForm({ orderId, number, noDownload }: { orderId: string; number: string; noDownload?: boolean }) {
   const [state, action, pending] = useActionState<OrderState, FormData>(setInvoiceNumber, {});
   const [value, setValue] = useState(number);
   return (
@@ -19,9 +19,11 @@ export function InvoiceNumberForm({ orderId, number }: { orderId: string; number
           Save number
         </button>
       </form>
-      <a href={`/api/orders/${orderId}/invoice`} className="btn-primary">
-        Download invoice
-      </a>
+      {!noDownload && (
+        <a href={`/api/orders/${orderId}/invoice`} className="btn-primary">
+          Download invoice
+        </a>
+      )}
       {state.error && (
         <p role="alert" className="w-full text-red-700">
           {state.error}

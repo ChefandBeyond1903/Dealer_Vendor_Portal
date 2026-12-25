@@ -6,7 +6,6 @@ export default async function VendorInvoicesPage() {
   const viewer = await requireCompanyType("VENDOR");
   const rows = (await listVendorInvoices(viewer)).map((s) => ({
     orderId: s.purchaseOrderId,
-    salesOrderId: s.id,
     invoiceNumber: s.invoiceNumber!,
     dealer: s.purchaseOrder.dealer.name,
     salesOrder: s.number,

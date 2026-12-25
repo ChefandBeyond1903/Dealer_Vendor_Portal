@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Receipt } from "@/components/Receipt";
 import { getVendorInvoice, requireCompanyType } from "@/lib/dal";
+import { storeDetails } from "@/lib/store";
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
@@ -9,11 +10,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const order = await getVendorInvoice(viewer, (await params).id);
   const sale = order?.salesOrder;
   if (!order || !sale?.invoiceNumber) notFound();
-  const v = order.vendor;
+  const v = storeDetails(order.vendor, order.warehouse);
   const freight = order.freightCents ?? 0;
   return (
     <Receipt
-      seller={[v.name, v.address, [v.city, v.state, v.zip].filter(Boolean).join(" "), v.phone]}
+      seller={[v.name, v.address, [v.city, v.state, v.zip].filter(Boolean).join(" "), v.phone, v.email]}
       title={`Invoice ${sale.invoiceNumber}`}
       date={day.format(new Date(sale.invoiceDate))}
       customer={order.dealer.name}

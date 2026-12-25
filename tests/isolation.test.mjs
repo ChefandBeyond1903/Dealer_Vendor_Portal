@@ -1102,6 +1102,40 @@ try {
     await db.warehouse.deleteMany({ where: { id: { in: [elsewhere.id, foreign.id] } } });
   }
 
+  // ---- A warehouse's own details and purchasing ----
+  {
+    const vendor = users.vendor;
+    const vendorId = vendor.id;
+    const sold = await db.salesOrder.findFirst({ where: { vendorId, invoiceNumber: { not: null } }, include: { purchaseOrder: true } });
+    if (sold) {
+      await db.warehouse.update({ where: { id: sold.purchaseOrder.warehouseId }, data: { address: "9 Depot Rd", phone: "931-555-0100" } });
+      const printed = pdfText(Buffer.from(await (await get(`/api/orders/${sold.purchaseOrderId}/invoice`, vendor.cookie)).arrayBuffer()));
+      check([printed.includes("9 Depot Rd"), printed.includes("931-555-0100")], [true, true], "an invoice carries its warehouse's address and phone");
+    }
+    const warehouse = await db.warehouse.create({ data: { vendorId, name: `Buy ${stamp}`, nameKey: `buy ${stamp}` } });
+    const product = await db.product.findFirst({ where: { vendorId, active: true } });
+    const stockNow = async () => {
+      const s = await db.stock.findUnique({ where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } } });
+      return [s?.available ?? 0, s?.onOrder ?? 0];
+    };
+    const newForm = formsIn(await (await get("/vendor/purchasing/new", vendor.cookie)).text()).find((x) => x.includes('name="supplier"'));
+    const bare = newForm.replace(/<select[^>]*name="(productId|warehouseId)"[\s\S]*?<\/select>/g, "").replace(/<input[^>]*name="(quantity|unitCost)"[^>]*>/g, "");
+    const order = { supplier: "Factory Co", warehouseId: warehouse.id, productId: product.id, quantity: "6", unitCost: "10.50", shipping: "5" };
+    await post("/vendor/purchasing/new", vendor.cookie, bare, order);
+    const bought = await db.supplierPurchase.findFirst({ where: { vendorId, warehouseId: warehouse.id }, include: { lines: true } });
+    check([bought.lines.length, bought.lines[0].unitCostCents, await stockNow()], [1, 1050, [0, 6]], "a purchase order shows as on order in its warehouse");
+    const url = `/vendor/purchasing/${bought.id}`;
+    check((await get(url, users.north.cookie)).status === 200, false, "a dealer can't open it");
+    const receive = formsIn(await (await get(url, vendor.cookie)).text()).find((x) => x.includes('name="billNumber"'));
+    await post(url, vendor.cookie, receive, { billNumber: "F-77", billDate: today(0), dueDate: today(30) });
+    await post(url, vendor.cookie, receive, { billNumber: "F-77" });
+    check(await stockNow(), [6, 0], "receiving moves it into stock once");
+    const pay = formsIn(await (await get(url, vendor.cookie)).text()).find((x) => x.includes('name="paidOn"'));
+    await post(url, vendor.cookie, pay, { paidOn: today(0), method: "Check" });
+    check((await db.supplierPurchase.findUnique({ where: { id: bought.id } })).paidOn, today(0), "and its bill can be marked paid");
+    await db.warehouse.delete({ where: { id: warehouse.id } });
+  }
+
   console.log(`\n${checks} checks passed`);
 } finally {
   server.kill();

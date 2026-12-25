@@ -168,4 +168,5 @@ Dealers and vendors share the POS's list: Create invoice, search, Open / Paid / 
 - Admins can do everything. For managers and sales people the admin ticks what each may do; **What each role can do** on that page sets this for all managers and all sales people at once; one person can still be adjusted afterwards.
 - Checked on the server for every page, action and download. Turning a user off signs them out. Admins can't change their own access.
 - Vendor managers and sales people can be tied to one **warehouse**, like a store: they see and act on only its sales orders, invoices, stock and history. Products, pricing and dealers stay company-wide.
+- Each warehouse has its own address, phone and email, printed on its invoices and orders, and its own **Purchasing**: purchase orders to suppliers (shown as on order), receiving (moves to available and opens the bill) and paying bills. Orders are received in full.
 

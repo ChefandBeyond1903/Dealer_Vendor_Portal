@@ -30,6 +30,7 @@ const VENDOR = [
   ["payments", "Record payments"],
   ["products", "Products: add, edit and delete"],
   ["stock", "Warehouses and stock"],
+  ["purchasing", "Purchase orders and bills"],
   ["dealers", "Approve dealers"],
   ["pricing", "Dealer pricing and terms"],
   ["shipping", "Shipping rates"],
@@ -79,6 +80,8 @@ export const PAGE_NEEDS: Record<string, Permission[]> = {
   "/vendor": ["dealers", "products"],
   "/vendor/pricing": ["pricing"],
   "/vendor/shipping": ["shipping"],
+  "/vendor/purchasing": ["purchasing"],
+  "/vendor/bills": ["purchasing"],
   "/vendor/warehouses": ["stock"],
   "/vendor/stock-history": ["stock"],
 };

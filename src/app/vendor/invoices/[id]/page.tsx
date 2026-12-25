@@ -7,6 +7,7 @@ import { Portal } from "@/components/Portal";
 import { PaymentForm } from "@/components/SalesForms";
 import { getVendorInvoice, listEmails, requireCompanyType } from "@/lib/dal";
 import { emailReady } from "@/lib/email";
+import { storeDetails } from "@/lib/store";
 import { can } from "@/lib/permissions";
 import { formatMoney } from "@/lib/money";
 import { termsLabel } from "@/lib/terms";
@@ -25,6 +26,7 @@ export default async function VendorInvoicePage({
   const sale = order?.salesOrder;
   if (!order || !sale?.invoiceNumber) notFound();
   const { dealer } = order;
+  const from = storeDetails(order.vendor, order.warehouse);
   const address = [dealer.address, dealer.city, [dealer.state, dealer.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const freight = order.freightCents ?? 0;
   const path = `/vendor/invoices/${order.id}`;
@@ -40,6 +42,13 @@ export default async function VendorInvoicePage({
           <div className="text-sm">
             <p className="text-zinc-500">
               {day.format(new Date(sale.invoiceDate))} · SO {sale.number} · PO {order.number} · {order.carrier} tracking {order.trackingNumber}
+            </p>
+            <p className="mt-1">
+              <span className="text-zinc-400">From </span>
+              <span className="font-medium">{from.name}</span>
+              <span className="block text-xs text-zinc-400">
+                {[from.address, from.city, [from.state, from.zip].filter(Boolean).join(" "), from.phone, from.email].filter(Boolean).join(", ")}
+              </span>
             </p>
             <p className="mt-1">
               <span className="text-zinc-400">Bill to </span>
@@ -134,8 +143,8 @@ export default async function VendorInvoicePage({
           back={path}
           ready={emailReady()}
           to={dealer.email}
-          subject={`Invoice ${sale.invoiceNumber} from ${order.vendor.name}`}
-          message={`Hello ${dealer.name},\n\nInvoice ${sale.invoiceNumber} for ${formatMoney(order.subtotalCents + freight)} is attached.\n\nThank you,\n${order.vendor.name}`}
+          subject={`Invoice ${sale.invoiceNumber} from ${from.name}`}
+          message={`Hello ${dealer.name},\n\nInvoice ${sale.invoiceNumber} for ${formatMoney(order.subtotalCents + freight)} is attached.\n\nThank you,\n${from.name}`}
           pdf={`/api/orders/${order.id}/invoice`}
         />
       )}

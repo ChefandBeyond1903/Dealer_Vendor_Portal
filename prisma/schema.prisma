@@ -22,6 +22,7 @@ enum CompanyStatus {
 }
 
 model Company {
+  supplierPurchases SupplierPurchase[]
   // What managers and sales people may do here, comma-separated. Null = the usual.
   managerPermissions String?
   salesPermissions   String?
@@ -153,6 +154,13 @@ model Warehouse {
   stockChanges StockChange[]
   orders       PurchaseOrder[]
   staff        User[]
+  // The warehouse's own contact details, printed on its documents.
+  city         String        @default("")
+  state        String        @default("")
+  zip          String        @default("")
+  phone        String        @default("")
+  email        String        @default("")
+  purchases    SupplierPurchase[]
 
   @@unique([vendorId, nameKey])
 }
@@ -178,6 +186,8 @@ enum StockChangeType {
   PRODUCT_DELETED
   ORDER
   ORDER_CANCELLED
+  SUPPLIER_ORDER
+  SUPPLIER_CANCELLED
 }
 
 // The history. Rows are only ever added, never edited or removed by the app.
@@ -614,4 +624,50 @@ model Session {
   expiresAt DateTime
 
   @@index([userId])
+}
+
+enum SupplierPurchaseStatus {
+  OPEN
+  RECEIVED
+  CANCELLED
+}
+
+// What a vendor buys from its own supplier for one warehouse. Receiving it
+// makes the bill, kept on the same row.
+model SupplierPurchase {
+  id            String                 @id
+  vendorId      String
+  vendor        Company                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  warehouseId   String
+  warehouse     Warehouse              @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  number        Int
+  supplier      String
+  supplierEmail String                 @default("")
+  note          String                 @default("")
+  status        SupplierPurchaseStatus @default(OPEN)
+  expectedDate  String                 @default("")
+  shippingCents Int                    @default(0)
+  createdBy     String
+  createdAt     DateTime               @default(now())
+  receivedAt    DateTime?
+  billNumber    String                 @default("")
+  billDate      String                 @default("")
+  dueDate       String                 @default("")
+  paidOn        String                 @default("")
+  paymentMethod String                 @default("")
+  lines         SupplierPurchaseLine[]
+
+  @@unique([vendorId, number])
+}
+
+model SupplierPurchaseLine {
+  id            String           @id @default(cuid())
+  purchaseId    String
+  purchase      SupplierPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  // Not a relation: the copied names keep the line readable if it's deleted.
+  productId     String?
+  modelNumber   String
+  description   String
+  quantity      Int
+  unitCostCents Int
 }

@@ -11,23 +11,33 @@ function Message({ state }: { state: StockState }) {
   return state.done ? <p className="text-sm text-green-700">{state.done}</p> : null;
 }
 
-export function WarehouseForm({ id, name = "", address = "" }: { id?: string; name?: string; address?: string }) {
+type Store = { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; email: string };
+
+const STORE_FIELDS = [
+  ["name", "Name", "sm:col-span-2"],
+  ["phone", "Phone", "sm:col-span-2"],
+  ["email", "Email", "sm:col-span-2"],
+  ["address", "Street address", "sm:col-span-3"],
+  ["city", "City", "sm:col-span-1"],
+  ["state", "State", "sm:col-span-1"],
+  ["zip", "ZIP", "sm:col-span-1"],
+] as const;
+
+export function WarehouseForm({ store }: { store?: Store }) {
   const [state, action, pending] = useActionState<StockState, FormData>(saveWarehouse, {});
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
-      {id && <input type="hidden" name="id" value={id} />}
-      <label className="min-w-40 flex-1 text-sm">
-        Name
-        <input name="name" required defaultValue={name} className={input} />
-      </label>
-      <label className="min-w-48 flex-[2] text-sm">
-        Address (optional)
-        <input name="address" defaultValue={address} className={input} />
-      </label>
-      <button disabled={pending} className={primary}>
-        {id ? "Save" : "Add warehouse"}
-      </button>
-      <div className="w-full">
+    <form action={action} className="grid gap-2 sm:grid-cols-6">
+      {store && <input type="hidden" name="id" value={store.id} />}
+      {STORE_FIELDS.map(([name, label, span]) => (
+        <label key={name} className={`text-sm ${span}`}>
+          {label}
+          <input name={name} type={name === "email" ? "email" : "text"} required={name === "name"} defaultValue={store?.[name] ?? ""} className={input} />
+        </label>
+      ))}
+      <div className="sm:col-span-6">
+        <button disabled={pending} className={primary}>
+          {store ? "Save" : "Add warehouse"}
+        </button>
         <Message state={state} />
       </div>
     </form>

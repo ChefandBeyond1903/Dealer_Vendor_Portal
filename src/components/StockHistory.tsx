@@ -4,7 +4,7 @@ const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: 
 const LABEL = {
   UPDATE: "Updated", RECEIVE: "Received", PRODUCT_DELETED: "Product deleted",
   ORDER: "Ordered",
-  ORDER_CANCELLED: "Order cancelled",
+  ORDER_CANCELLED: "Order cancelled", SUPPLIER_ORDER: "Purchase order", SUPPLIER_CANCELLED: "Purchase cancelled",
 } as const;
 
 export function StockHistory({ changes }: { changes: StockChange[] }) {

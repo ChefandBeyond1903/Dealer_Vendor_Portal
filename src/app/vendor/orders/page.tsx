@@ -13,6 +13,7 @@ export default async function SalesOrdersPage() {
         partyLabel="Dealer"
         rows={orders.map(({ id, number, purchaseOrder: po }) => ({
           ...orderRow(po),
+          search: `${orderRow(po).search} ${po.warehouse.name}`,
           id,
           href: `/vendor/orders/${id}`,
           number,

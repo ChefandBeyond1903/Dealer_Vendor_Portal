@@ -13,6 +13,7 @@ import { documentPdf } from "@/lib/documentPdf";
 import { documentName } from "@/lib/documents";
 import { emailReady, sendEmail } from "@/lib/email";
 import { can } from "@/lib/permissions";
+import { storeDetails } from "@/lib/store";
 import { only } from "@/lib/dal";
 import { formatMoney } from "@/lib/money";
 import { money } from "@/lib/productInput";
@@ -56,6 +57,8 @@ export async function emailInvoice(_: ActionState, form: FormData): Promise<Acti
   const ref = read(form, "id");
   if (!can(viewer, "invoices", "quotes")) redirect("/no-access");
   let file: { name: string; data: Uint8Array };
+  // A vendor invoice goes out in its warehouse's name.
+  let from: { name: string; email?: string } | null = null;
   if (viewer.company.type === "DEALER") {
     const doc = await getDocument(viewer, ref);
     if (!doc || !can(viewer, doc.kind === "QUOTE" ? "quotes" : "invoices")) return { error: "Not found." };
@@ -65,6 +68,7 @@ export async function emailInvoice(_: ActionState, form: FormData): Promise<Acti
     const order = can(viewer, "invoices") ? await getVendorInvoice(viewer, ref) : null;
     if (!order?.salesOrder?.invoiceNumber) return { error: "Not found." };
     file = { name: `Invoice-${order.salesOrder.invoiceNumber.replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`, data: await vendorInvoicePdf(order) };
+    from = storeDetails(order.vendor, order.warehouse);
   }
 
   const since = new Date(Date.now() - 86_400_000);
@@ -72,7 +76,7 @@ export async function emailInvoice(_: ActionState, form: FormData): Promise<Acti
     return { error: `You can send ${DAILY_EMAILS} emails a day. Try again tomorrow.` };
   }
   const company = await db.company.findUniqueOrThrow({ where: { id: viewer.company.id }, select: { name: true, email: true } });
-  const sent = await sendEmail({ fromName: company.name, replyTo: company.email, to: to.data, subject, text: message, file });
+  const sent = await sendEmail({ fromName: from?.name ?? company.name, replyTo: from?.email || company.email, to: to.data, subject, text: message, file });
   await db.emailLog.create({ data: { companyId: viewer.company.id, ref, toEmail: to.data, sent, sentBy: viewer.name } });
   revalidatePath(viewer.company.type === "DEALER" ? "/dealer" : "/vendor", "layout");
   return sent ? { done: `Sent to ${to.data}.` } : { error: "The email could not be sent." };

@@ -12,7 +12,7 @@ export default async function VendorInvoicesPage() {
     date: s.invoiceDate,
     due: s.dueDate,
     customer: s.purchaseOrder.dealer.name,
-    search: [s.purchaseOrder.dealer.name, `SO ${s.number}`, `PO ${s.purchaseOrder.number}`].join(" "),
+    search: [s.purchaseOrder.dealer.name, `SO ${s.number}`, `PO ${s.purchaseOrder.number}`, s.purchaseOrder.warehouse.name].join(" "),
     totalCents: s.purchaseOrder.subtotalCents + (s.purchaseOrder.freightCents ?? 0),
     paidCents: s.amountPaidCents,
     converted: false,

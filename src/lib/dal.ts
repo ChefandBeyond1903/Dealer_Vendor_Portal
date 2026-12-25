@@ -4,6 +4,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { CompanyStatus, CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
+import { storeSelect } from "@/lib/store";
 import { can, firstPage, rolePermissions, type Permission } from "@/lib/permissions";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
@@ -339,6 +340,7 @@ export function getOrderForPdf(viewer: Viewer, id: string) {
     include: {
       lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } },
       dealer: { select: { name: true, address: true, city: true, state: true, zip: true, phone: true, email: true, logo: true } },
+      warehouse: { select: storeSelect },
       vendor: { select: { name: true, contactName: true, address: true, city: true, state: true, zip: true, phone: true } },
     },
   });
@@ -366,7 +368,9 @@ export function listVendorInvoices(viewer: Viewer) {
   return db.salesOrder.findMany({
     where: { vendorId: viewer.company.id, invoiceNumber: { not: null }, purchaseOrder: { warehouseId: only(viewer) } },
     include: {
-      purchaseOrder: { select: { number: true, subtotalCents: true, freightCents: true, dealer: { select: { name: true } } } },
+      purchaseOrder: {
+        select: { number: true, subtotalCents: true, freightCents: true, dealer: { select: { name: true } }, warehouse: { select: { name: true } } },
+      },
     },
     orderBy: [{ invoiceDate: "desc" }, { number: "desc" }],
     take: LIST_LIMIT,
@@ -387,6 +391,7 @@ export function getVendorInvoice(viewer: Viewer, orderId: string) {
     include: {
       lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } },
       salesOrder: { include: { payments: { orderBy: { createdAt: "asc" } } } },
+      warehouse: { select: storeSelect },
       dealer: { select: { name: true, address: true, city: true, state: true, zip: true, phone: true, email: true } },
       vendor: {
         select: {
@@ -636,6 +641,34 @@ export function listDealerPricing(viewer: Viewer) {
 
 /* The functions below are for the vendor; dealers get stock only via getApprovedCatalog. */
 
+/** A vendor's purchase orders, optionally for one warehouse. */
+export function listPurchases(viewer: Viewer, warehouseId?: string) {
+  return db.supplierPurchase.findMany({
+    // Staff tied to a warehouse stay on theirs, whatever is asked for.
+    where: { vendorId: viewer.company.id, warehouseId: only(viewer) ?? (warehouseId || undefined) },
+    include: { warehouse: { select: { name: true } }, lines: true },
+    orderBy: { number: "desc" },
+    take: LIST_LIMIT,
+  });
+}
+
+export function getPurchase(viewer: Viewer, id: string) {
+  return db.supplierPurchase.findFirst({
+    where: { id, vendorId: viewer.company.id, warehouseId: only(viewer) },
+    include: { warehouse: true, lines: { orderBy: { modelNumber: "asc" } } },
+  });
+}
+
+export async function listSuppliers(viewer: Viewer) {
+  const rows = await db.supplierPurchase.findMany({
+    where: { vendorId: viewer.company.id, warehouseId: only(viewer) },
+    select: { supplier: true },
+    distinct: ["supplier"],
+    orderBy: { supplier: "asc" },
+  });
+  return rows.map((r) => r.supplier);
+}
+
 /** For assigning staff: an admin's choice of warehouses. */
 export function listWarehouseNames(viewer: Viewer) {
   return db.warehouse.findMany({ where: { vendorId: viewer.company.id }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } });
@@ -644,7 +677,7 @@ export function listWarehouseNames(viewer: Viewer) {
 export async function listWarehouses(viewer: Viewer) {
   const vendorId = viewer.company.id;
   const [warehouses, totals] = await Promise.all([
-    db.warehouse.findMany({ where: { vendorId, id: only(viewer) }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true } }),
+    db.warehouse.findMany({ where: { vendorId, id: only(viewer) }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true, city: true, state: true, zip: true, phone: true, email: true } }),
     db.stock.groupBy({ by: ["warehouseId"], where: { warehouseId: only(viewer), warehouse: { vendorId } }, _sum: { available: true, onOrder: true } }),
   ]);
   return warehouses.map((w) => {

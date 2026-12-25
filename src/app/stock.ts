@@ -15,6 +15,11 @@ export type StockState = { error?: string; done?: string };
 
 const warehouseSchema = z.object({
   name: z.string().trim().min(1, "Enter a warehouse name.").max(80),
+  city: z.string().trim().max(80).default(""),
+  state: z.string().trim().max(40).default(""),
+  zip: z.string().trim().max(20).default(""),
+  phone: z.string().trim().max(40).default(""),
+  email: z.union([z.literal(""), z.email("Enter a valid email address.")]).default(""),
   address: z.string().trim().max(200).default(""),
 });
 

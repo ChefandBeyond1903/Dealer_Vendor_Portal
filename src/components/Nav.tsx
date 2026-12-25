@@ -50,6 +50,13 @@ const VENDOR: Group[] = [
     ],
   },
   {
+    label: "Purchasing",
+    items: [
+      { href: "/vendor/purchasing", label: "Purchase Orders" },
+      { href: "/vendor/bills", label: "Bills" },
+    ],
+  },
+  {
     label: "Inventory",
     items: [
       { href: "/vendor/warehouses", label: "Warehouses" },

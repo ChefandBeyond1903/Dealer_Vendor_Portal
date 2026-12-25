@@ -1,12 +1,14 @@
 import "server-only";
 import type { getVendorInvoice } from "@/lib/dal";
 import { documentPdf } from "@/lib/documentPdf";
+import { storeDetails } from "@/lib/store";
 
 /** A shipped order printed as the vendor's invoice. */
 export function vendorInvoicePdf(order: NonNullable<Awaited<ReturnType<typeof getVendorInvoice>>>) {
   if (!order.salesOrder) throw new Error("No invoice");
   const { invoiceNumber, invoiceDate, dueDate, termsDays } = order.salesOrder;
-  const { dealer, vendor } = order;
+  const { dealer } = order;
+  const vendor = storeDetails(order.vendor, order.warehouse);
   const total = order.subtotalCents + (order.freightCents ?? 0);
   const dealerAddress = [dealer.address, [dealer.city, dealer.state, dealer.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   return documentPdf(

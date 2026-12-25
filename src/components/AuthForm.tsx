@@ -45,7 +45,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         )}
         <label className="block text-sm">
           Email
-          <input name="email" type="email" required defaultValue={v.email} autoComplete="email" className={input} />
+          <input name="email" type="email" required defaultValue={v.email} autoComplete={isSignup ? "email" : "username"} className={input} />
         </label>
         <label className="block text-sm">
           Password

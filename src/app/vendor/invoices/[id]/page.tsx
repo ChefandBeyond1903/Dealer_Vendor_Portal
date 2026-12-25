@@ -4,6 +4,7 @@ import { DeleteInvoiceButton, EmailModal } from "@/components/InvoiceActions";
 import { InvoiceNumberForm } from "@/components/InvoiceNumberForm";
 import { InvoiceCard, InvoiceView } from "@/components/InvoiceView";
 import { Portal } from "@/components/Portal";
+import { PaymentForm } from "@/components/SalesForms";
 import { getVendorInvoice, listEmails, requireCompanyType } from "@/lib/dal";
 import { emailReady } from "@/lib/email";
 import { formatMoney } from "@/lib/money";
@@ -91,6 +92,24 @@ export default async function VendorInvoicePage({
           </>
         }
       >
+        <InvoiceCard title="Payments">
+          <div className="space-y-2 text-sm">
+            {sale.payments.map((p) => (
+              <p key={p.id} className="text-zinc-500">
+                Paid {formatMoney(p.amountCents)} by {p.method} on {p.paidOn}
+                {p.reference && ` (${p.reference})`}
+              </p>
+            ))}
+            {sale.amountPaidCents >= order.subtotalCents + freight ? (
+              <p className="font-semibold text-green-700">PAID IN FULL</p>
+            ) : (
+              <>
+                <p className="font-semibold text-amber-700">Balance due {formatMoney(order.subtotalCents + freight - sale.amountPaidCents)}</p>
+                <PaymentForm vendor documentId={order.id} paidCents={sale.amountPaidCents} balanceCents={order.subtotalCents + freight - sale.amountPaidCents} />
+              </>
+            )}
+          </div>
+        </InvoiceCard>
         <InvoiceCard title="Invoice number">
           <InvoiceNumberForm key={sale.invoiceNumber} orderId={order.id} number={sale.invoiceNumber} noDownload />
         </InvoiceCard>

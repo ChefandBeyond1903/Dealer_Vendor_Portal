@@ -29,6 +29,8 @@ export type Row = {
   totalCents: number;
   paidCents: number;
   converted: boolean;
+  /** A vendor's own invoice number, shown in place of #number. */
+  label?: string;
 };
 
 type Key = "number" | "date" | "customer" | "status" | "due" | "total";
@@ -36,7 +38,17 @@ type Key = "number" | "date" | "customer" | "status" | "due" | "total";
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const show = (d: string) => (d ? day.format(new Date(d)) : "—");
 
-export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"; rows: Row[]; today: string }) {
+export function DocumentTable({
+  kind,
+  rows,
+  today,
+  vendor,
+}: {
+  kind: "QUOTE" | "INVOICE";
+  rows: Row[];
+  today: string;
+  vendor?: boolean;
+}) {
   const isQuote = kind === "QUOTE";
   const router = useRouter();
   const filters = isQuote
@@ -55,6 +67,9 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
   const [filter, setFilter] = useState("OPEN");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [range, setRange] = useState<DateRange | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const open = (id: string) => (vendor ? `/vendor/invoices/${id}` : documentPath(kind, id));
+  const newHref = vendor ? "/vendor/orders" : `${isQuote ? "/dealer/quotes" : "/dealer/invoices"}/new`;
 
   const done = (r: Row) => (isQuote ? r.converted : r.paidCents >= r.totalCents);
   const overdue = (r: Row) => !isQuote && !done(r) && !!r.due && r.due < today;
@@ -62,7 +77,7 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
   // A search looks through everything, whatever the chips say.
   const matching = rows.filter((r) =>
     needle
-      ? `${r.number} ${r.search}`.toLowerCase().includes(needle)
+      ? `${r.label ?? r.number} ${r.search}`.toLowerCase().includes(needle)
       : (filter === "ALL" || (filter === "DONE") === done(r)) &&
         (!overdueOnly || overdue(r)) &&
         (!range || (r.date >= toDateInputValue(range.from) && r.date <= toDateInputValue(range.to))),
@@ -70,10 +85,22 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
   const { sorted, sortKey, sortDir, sortBy } = useSort<Row, Key>(matching, (r, key) => {
     if (key === "total") return r.totalCents;
     if (key === "status") return r.totalCents - r.paidCents;
+    if (key === "number") return r.label ?? r.number;
     return r[key] || null;
   });
   const pg = usePaged(sorted);
-  const cols = isQuote ? 5 : 6;
+  const cols = isQuote ? 5 : 7;
+  const pageIds = pg.pageItems.map((r) => r.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const toggle = (ids: string[], on: boolean) =>
+    setSelected((now) => {
+      const next = new Set(now);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   const head = (key: Key, label: string, right = false) => (
     <SortTh sortKey={key} activeKey={sortKey} dir={sortDir} onSort={sortBy} align={right ? "right" : "left"} className={`px-4 py-2.5 ${right ? "text-right" : ""}`}>
       {label}
@@ -83,7 +110,7 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
   return (
     <div className="w-full">
       <ListHeader title={isQuote ? "Quotes" : "Invoices"}>
-        <Link href={`${isQuote ? "/dealer/quotes" : "/dealer/invoices"}/new`} className={isQuote ? "btn-secondary" : "btn-primary"}>
+        <Link href={newHref} className={isQuote ? "btn-secondary" : "btn-primary"}>
           {isQuote ? "Build a quote" : "+ Create invoice"}
         </Link>
         <SearchBox
@@ -101,6 +128,16 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
                 Overdue
               </FilterToggle>
               <DateRangePicker defaultPreset="all" allowAll onChange={(r) => setRange(r)} onClear={() => setRange(null)} />
+              {selected.size > 0 && (
+                <>
+                  <a href={`/api/invoices/print?ids=${[...selected].join(",")}`} target="_blank" className="btn-primary text-xs">
+                    Print selected ({selected.size})
+                  </a>
+                  <button type="button" onClick={() => setSelected(new Set())} className="btn-ghost text-xs">
+                    Clear selection
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -117,6 +154,11 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
             <tr>
+              {!isQuote && (
+                <th className="w-8 px-4 py-2.5">
+                  <input type="checkbox" checked={allPageSelected} onChange={() => toggle(pageIds, !allPageSelected)} aria-label="Select all invoices on this page" />
+                </th>
+              )}
               {head("number", "#")}
               {head("date", "Date")}
               {head("customer", "Customer")}
@@ -130,9 +172,14 @@ export function DocumentTable({ kind, rows, today }: { kind: "QUOTE" | "INVOICE"
               <EmptyRow colSpan={cols}>{isQuote ? "No quotes." : overdueOnly ? "No overdue invoices." : "No invoices."}</EmptyRow>
             ) : (
               pg.pageItems.map((r) => (
-                <tr key={r.id} onClick={() => router.push(documentPath(kind, r.id))} className="cursor-pointer hover:bg-zinc-50">
+                <tr key={r.id} onClick={() => router.push(open(r.id))} className="cursor-pointer hover:bg-zinc-50">
+                  {!isQuote && (
+                    <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} aria-label={`Select invoice ${r.label ?? r.number}`} />
+                    </td>
+                  )}
                   <td className="px-4 py-2.5 font-medium">
-                    <Link href={documentPath(kind, r.id)}>{isQuote ? `Q-${r.number}` : `#${r.number}`}</Link>
+                    <Link href={open(r.id)}>{r.label ?? (isQuote ? `Q-${r.number}` : `#${r.number}`)}</Link>
                   </td>
                   <td className="px-4 py-2.5 text-zinc-500">{show(r.date)}</td>
                   <td className="px-4 py-2.5 text-zinc-600">{r.customer}</td>

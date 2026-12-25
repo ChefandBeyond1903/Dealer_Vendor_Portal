@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { convertQuote, recordPayment, saveCustomer, type SalesState } from "@/app/sales";
+import { convertQuote, recordPayment, recordVendorPayment, saveCustomer, type SalesState } from "@/app/sales";
 import { PAYMENT_METHODS } from "@/lib/documents";
 
 const input = "mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm";
@@ -41,8 +41,19 @@ export function ConvertButton({ quoteId }: { quoteId: string }) {
   );
 }
 
-export function PaymentForm({ documentId, paidCents, balanceCents }: { documentId: string; paidCents: number; balanceCents: number }) {
-  const [state, action, pending] = useActionState<SalesState, FormData>(recordPayment, {});
+export function PaymentForm({
+  documentId,
+  paidCents,
+  balanceCents,
+  vendor,
+}: {
+  /** The invoice; for a vendor, the shipped order. */
+  documentId: string;
+  paidCents: number;
+  balanceCents: number;
+  vendor?: boolean;
+}) {
+  const [state, action, pending] = useActionState<SalesState, FormData>(vendor ? recordVendorPayment : recordPayment, {});
   return (
     <form action={action} className="flex flex-wrap items-end gap-2 rounded-md bg-zinc-50 p-3">
       <input type="hidden" name="documentId" value={documentId} />

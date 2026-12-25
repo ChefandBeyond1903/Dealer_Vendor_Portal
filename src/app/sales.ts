@@ -294,6 +294,40 @@ export async function convertQuote(_: SalesState, form: FormData): Promise<Sales
 }
 
 /** Records money received against an invoice, never more than is owed. */
+/** A vendor's record of money received on one of its own invoices. */
+export async function recordVendorPayment(_: SalesState, form: FormData): Promise<SalesState> {
+  const viewer = await requireCompanyType("VENDOR");
+  const vendorId = viewer.company.id;
+  const orderId = String(form.get("documentId") ?? "");
+  const method = String(form.get("method") ?? "");
+  const amount = money("Amount").safeParse(String(form.get("amount") ?? ""));
+  if (!amount.success) return { error: amount.error.issues[0].message };
+  if (!amount.data) return { error: "Enter an amount." };
+  if (!PAYMENT_METHODS.includes(method)) return { error: "Choose how the payment was made." };
+  const reference = String(form.get("reference") ?? "").trim().slice(0, 100);
+
+  const error = await db.$transaction(async (tx) => {
+    const sale = await tx.salesOrder.findFirst({
+      where: { purchaseOrderId: orderId, vendorId, invoiceNumber: { not: null } },
+      include: { purchaseOrder: { select: { subtotalCents: true, freightCents: true } } },
+    });
+    if (!sale) return "Invoice not found.";
+    if (String(form.get("wasPaid")) !== String(sale.amountPaidCents)) return "This invoice changed. Check the balance and try again.";
+    const total = sale.purchaseOrder.subtotalCents + (sale.purchaseOrder.freightCents ?? 0);
+    if (amount.data > total - sale.amountPaidCents) return "That's more than the balance due.";
+    await tx.salesOrder.update({
+      where: { id: sale.id },
+      data: {
+        amountPaidCents: { increment: amount.data },
+        payments: { create: { amountCents: amount.data, method, reference, paidOn: businessDay() } },
+      },
+    });
+    return null;
+  });
+  revalidatePath("/vendor", "layout");
+  return error ? { error } : { done: "Payment recorded." };
+}
+
 export async function recordPayment(_: SalesState, form: FormData): Promise<SalesState> {
   const viewer = await requireCompanyType("DEALER");
   const dealerId = viewer.company.id;

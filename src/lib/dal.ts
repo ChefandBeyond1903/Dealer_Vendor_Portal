@@ -337,7 +337,7 @@ export function getVendorInvoice(viewer: Viewer, orderId: string) {
     omit: { memo: true },
     include: {
       lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } },
-      salesOrder: true,
+      salesOrder: { include: { payments: { orderBy: { createdAt: "asc" } } } },
       dealer: { select: { name: true, address: true, city: true, state: true, zip: true, phone: true, email: true } },
       vendor: {
         select: {

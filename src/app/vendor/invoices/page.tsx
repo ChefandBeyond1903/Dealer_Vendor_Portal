@@ -1,23 +1,25 @@
+import { DocumentTable } from "@/components/DocumentTable";
 import { Portal } from "@/components/Portal";
-import { VendorInvoiceTable } from "@/components/VendorInvoiceTable";
 import { listVendorInvoices, requireCompanyType } from "@/lib/dal";
+import { businessDay } from "@/lib/terms";
 
 export default async function VendorInvoicesPage() {
   const viewer = await requireCompanyType("VENDOR");
   const rows = (await listVendorInvoices(viewer)).map((s) => ({
-    orderId: s.purchaseOrderId,
-    invoiceNumber: s.invoiceNumber!,
-    dealer: s.purchaseOrder.dealer.name,
-    salesOrder: s.number,
-    po: s.purchaseOrder.number,
+    id: s.purchaseOrderId,
+    number: s.number,
+    label: s.invoiceNumber!,
     date: s.invoiceDate,
-    termsDays: s.termsDays,
     due: s.dueDate,
+    customer: s.purchaseOrder.dealer.name,
+    search: [s.purchaseOrder.dealer.name, `SO ${s.number}`, `PO ${s.purchaseOrder.number}`].join(" "),
     totalCents: s.purchaseOrder.subtotalCents + (s.purchaseOrder.freightCents ?? 0),
+    paidCents: s.amountPaidCents,
+    converted: false,
   }));
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
-      <VendorInvoiceTable rows={rows} />
+      <DocumentTable kind="INVOICE" vendor rows={rows} today={businessDay()} />
     </Portal>
   );
 }

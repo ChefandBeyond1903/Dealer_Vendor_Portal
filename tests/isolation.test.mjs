@@ -999,6 +999,27 @@ try {
     );
   }
 
+  // ---- The invoice lists, printing selected ones, and a vendor's payments ----
+  {
+    const sale = await db.salesOrder.findFirst({ where: { vendorId: vendor.id, invoiceNumber: { not: null } }, include: { purchaseOrder: true } });
+    const id = sale.purchaseOrderId;
+    const list = await text("/vendor/invoices", vendor);
+    check(["Create invoice", "Select all invoices", "Open", "Paid", "Overdue", "Customer", "Status", "Total"].filter((w) => !list.includes(w)), [], "the vendor's list has the POS's columns and filters");
+    const print = async (who, ids) => (await get(`/api/invoices/print?ids=${ids}`, who.cookie)).status;
+    const mine = await db.document.findFirst({ where: { dealerId: north.id, kind: "INVOICE" } });
+    check([await print(vendor, id), await print(rival, id), await print(north, mine.id), await print(south, mine.id)], [200, 404, 200, 404], "only your own invoices print");
+
+    const path = `/vendor/invoices/${id}`;
+    const payForm = formsIn(await (await get(path, vendor.cookie)).text()).find((x) => x.includes('name="wasPaid"'));
+    const total = sale.purchaseOrder.subtotalCents + sale.purchaseOrder.freightCents;
+    const paid = async () => (await db.salesOrder.findUnique({ where: { id: sale.id } })).amountPaidCents;
+    const billBefore = (await db.bill.findUnique({ where: { purchaseOrderId: id } }))?.status;
+    await post(path, rival.cookie, payForm, { amount: "1", method: "Check" });
+    check(await paid(), 0, "another vendor can't record a payment");
+    await post(path, vendor.cookie, payForm, { amount: (total / 100).toFixed(2), method: "Check" });
+    check([await paid(), (await db.bill.findUnique({ where: { purchaseOrderId: id } }))?.status], [total, billBefore], "the vendor's payment record leaves the dealer's bill alone");
+  }
+
   console.log(`\n${checks} checks passed`);
 } finally {
   server.kill();

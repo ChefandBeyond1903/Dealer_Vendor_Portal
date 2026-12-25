@@ -338,6 +338,9 @@ model SalesOrder {
   invoiceDate     String        @default("")
   termsDays       Int           @default(0)
   dueDate         String        @default("")
+  // What the vendor has recorded receiving. Separate from the dealer's bill.
+  amountPaidCents Int           @default(0)
+  payments        VendorPayment[]
 
   @@unique([vendorId, number])
   @@unique([vendorId, invoiceNumber])
@@ -564,6 +567,17 @@ model EmailLog {
   createdAt DateTime @default(now())
 
   @@index([companyId, ref])
+}
+
+model VendorPayment {
+  id           String     @id @default(cuid())
+  salesOrderId String
+  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  amountCents  Int
+  method       String
+  reference    String     @default("")
+  paidOn       String
+  createdAt    DateTime   @default(now())
 }
 
 model User {

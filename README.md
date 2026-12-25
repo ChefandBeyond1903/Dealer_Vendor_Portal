@@ -158,3 +158,7 @@ private data must filter on it. `npm run build && npm test` checks this.
 
 Set `BREVO_API_KEY` and `EMAIL_FROM` (a sender verified in that Brevo account) in `.env` to send from the portal. Without them, Email offers the PDF and opens your mail app. Each company can send 50 a day.
 
+## Invoice lists
+
+Dealers and vendors share the POS's list: Create invoice, search, Open / Paid / All, Overdue, date range, checkboxes with Print selected (one PDF), and #, Date, Customer, Status, Due, Total. Vendors record payments on their own invoices; this is separate from whether the dealer marked the bill paid. A vendor's Create invoice opens Sales Orders, since shipping an order makes the invoice.
+

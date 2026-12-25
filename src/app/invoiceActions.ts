@@ -221,7 +221,10 @@ export async function deleteVendorInvoice(form: FormData): Promise<void> {
       where: { id },
       data: { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: viewer.company.name },
     });
-    await tx.salesOrder.update({ where: { id: order.salesOrder.id }, data: { invoiceNumber: null } });
+    await tx.salesOrder.update({
+      where: { id: order.salesOrder.id },
+      data: { invoiceNumber: null, amountPaidCents: 0, payments: { deleteMany: {} } },
+    });
     const bill = order.bill;
     if (!bill) return;
     // A bill the dealer has paid or received stays in their books, marked as billed $0.

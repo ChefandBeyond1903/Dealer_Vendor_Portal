@@ -21,7 +21,7 @@ export default async function ShippingPage() {
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
       <Link href="/vendor" className="text-sm text-indigo-600 underline">
-        ← Back to products
+        ← Back to dealers
       </Link>
       <section className="rounded-lg border border-zinc-200 bg-white p-4">
         <h2 className="mb-3 font-semibold">Shipping rates and free freight</h2>

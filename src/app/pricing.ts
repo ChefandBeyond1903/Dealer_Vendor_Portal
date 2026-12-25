@@ -72,6 +72,6 @@ export async function saveDealerPricing(_: PricingState, form: FormData): Promis
     where: { id: String(form.get("connectionId") ?? ""), vendorId, status: "APPROVED" },
     data: { groupId, discountBps: parsed ? parsed.data : null, ...(terms && { termsDays: Number(terms) }) },
   });
-  revalidatePath("/vendor/pricing");
+  revalidatePath("/vendor", "layout");
   return count ? { done: "Saved." } : { error: "That dealer is no longer approved." };
 }

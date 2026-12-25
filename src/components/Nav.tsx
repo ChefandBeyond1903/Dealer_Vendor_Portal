@@ -44,7 +44,7 @@ const VENDOR: Group[] = [
   {
     label: "Customers",
     items: [
-      { href: "/vendor", label: "Dealers & Products" },
+      { href: "/vendor", label: "Dealers" },
       { href: "/vendor/pricing", label: "Pricing & Terms" },
       { href: "/vendor/shipping", label: "Shipping" },
     ],
@@ -59,6 +59,7 @@ const VENDOR: Group[] = [
   {
     label: "Inventory",
     items: [
+      { href: "/vendor/products", label: "Products" },
       { href: "/vendor/warehouses", label: "Warehouses" },
       { href: "/vendor/stock-history", label: "Stock History" },
     ],
@@ -149,7 +150,7 @@ export function Nav({
     href === "/dealer"
       ? pathname === href || pathname.startsWith("/dealer/vendors")
       : href === "/vendor"
-        ? pathname === href || pathname.startsWith("/vendor/products")
+        ? pathname === href
         : pathname.startsWith(href);
   const active = groups.find((g) => g.items.some((i) => isActive(i.href)));
 

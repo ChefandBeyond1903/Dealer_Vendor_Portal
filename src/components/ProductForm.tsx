@@ -91,7 +91,7 @@ export function ProductForm({
         <button disabled={pending} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Saving…" : "Save product"}
         </button>
-        <Link href="/vendor" className="rounded-md border border-zinc-300 px-4 py-2 text-sm">
+        <Link href="/vendor/products" className="rounded-md border border-zinc-300 px-4 py-2 text-sm">
           Cancel
         </Link>
       </div>

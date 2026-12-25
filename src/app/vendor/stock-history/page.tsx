@@ -9,7 +9,7 @@ export default async function StockHistoryPage({ searchParams }: { searchParams:
   const { changes, more } = await listStockHistory(viewer, { page });
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
-      <Link href="/vendor" className="text-sm text-indigo-600 underline">
+      <Link href="/vendor/products" className="text-sm text-indigo-600 underline">
         ← Back to products
       </Link>
       <section className="rounded-lg border border-zinc-200 bg-white p-4">

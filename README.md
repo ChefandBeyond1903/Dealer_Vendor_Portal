@@ -170,3 +170,8 @@ Dealers and vendors share the POS's list: Create invoice, search, Open / Paid / 
 - Vendor managers and sales people can be tied to one **warehouse**, like a store: they see and act on only its sales orders, invoices, stock and history. Products, pricing and dealers stay company-wide.
 - Each warehouse has its own address, phone and email, printed on its invoices and orders, and its own **Purchasing**: purchase orders to suppliers (shown as on order), receiving (moves to available and opens the bill) and paying bills. Orders are received in full.
 
+## Vendor: dealers and products
+
+- **Customers > Dealers**: approve dealers, choose each one's buying group, discount and terms, and keep your own contact details and notes for them. The dealer's account is never changed; your details are used to bill them.
+- **Inventory > Products**: the catalog.
+

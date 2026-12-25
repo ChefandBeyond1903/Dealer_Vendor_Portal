@@ -10,7 +10,7 @@ export default async function WarehousesPage() {
   const warehouses = await listWarehouses(viewer);
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
-      <Link href="/vendor" className="text-sm text-indigo-600 underline">
+      <Link href="/vendor/products" className="text-sm text-indigo-600 underline">
         ← Back to products
       </Link>
       {!viewer.warehouseId && (

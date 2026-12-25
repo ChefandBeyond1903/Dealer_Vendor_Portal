@@ -1,38 +1,43 @@
-import { Portal } from "@/components/Portal";
-import { can } from "@/lib/permissions";
-import { ProductTable } from "@/components/ProductTable";
+import Link from "next/link";
 import { decideAccess } from "@/app/connections";
-import { listDealerRequests, listOwnProducts, requireCompanyType, stockTotals } from "@/lib/dal";
+import { DealerForm } from "@/components/DealerForm";
+import { Portal } from "@/components/Portal";
+import { DealerPricingForm } from "@/components/PricingForms";
+import { listBuyingGroups, listDealerRequests, requireCompanyType } from "@/lib/dal";
+import { dealerDetails } from "@/lib/dealerDetails";
+import { can } from "@/lib/permissions";
+import { effectiveDiscount, formatPercent } from "@/lib/pricing";
 
-const card = "rounded-lg border border-zinc-200 bg-white p-4";
-const button = "rounded-md border border-zinc-300 px-3 py-1 text-sm";
-
-export default async function VendorPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const viewer = await requireCompanyType("VENDOR", ["dealers","products"]);
-  const { q: raw } = await searchParams;
-  const q = typeof raw === "string" ? raw.trim().slice(0, 100) : "";
-  // Each half of this page has its own permission; what isn't allowed isn't read.
-  const dealers = can(viewer, "dealers");
-  const catalog = can(viewer, "products");
-  const [requests, products] = await Promise.all([
-    dealers ? listDealerRequests(viewer) : [],
-    catalog ? listOwnProducts(viewer) : [],
-  ]);
-  const stock = await stockTotals(viewer, products.map((p) => p.id));
+export default async function DealersPage() {
+  const viewer = await requireCompanyType("VENDOR", "dealers");
+  // Groups and discounts need their own permission.
+  const pricing = can(viewer, "pricing");
+  const [requests, groups] = await Promise.all([listDealerRequests(viewer), pricing ? listBuyingGroups(viewer) : []]);
+  const choices = groups.map((g) => ({ id: g.id, name: g.name, discountBps: g.discountBps }));
   const waiting = requests.filter((r) => r.status === "PENDING");
   const others = requests.filter((r) => r.status !== "PENDING");
 
   return (
-    <Portal viewer={viewer} title="Vendor portal">
-      {dealers && <section className={card}>
-        <h2 className="mb-2 font-semibold">Dealers</h2>
-        {requests.length === 0 && <p className="text-sm text-zinc-500">No dealer has asked for access yet.</p>}
-        <ul className="divide-y divide-zinc-100 text-sm">
-          {[...waiting, ...others].map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="font-medium">{r.dealer.name}</span>
+    <Portal viewer={viewer} title="Vendor portal" hidePeople>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-xl font-semibold">Dealers</h1>
+        {pricing && (
+          <Link href="/vendor/pricing" className="btn-secondary">
+            Buying groups
+          </Link>
+        )}
+      </div>
+      {requests.length === 0 && <p className="card p-4 text-sm text-zinc-500">No dealer has asked for access yet.</p>}
+      {[...waiting, ...others].map((r) => {
+        const approved = r.status === "APPROVED";
+        const dealer = approved ? dealerDetails(r.dealer, r) : r.dealer;
+        const group = choices.find((g) => g.id === r.groupId);
+        return (
+          <section key={r.id} className="card space-y-3 p-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-semibold">{dealer.name}</span>
               <span className={r.status === "PENDING" ? "text-amber-700" : "text-zinc-500"}>
-                {r.status === "PENDING" ? "Waiting for your approval" : r.status === "APPROVED" ? "Approved" : "Not approved"}
+                {r.status === "PENDING" ? "Waiting for your approval" : approved ? "Approved" : "Not approved"}
               </span>
               <span className="ml-auto flex gap-2">
                 {(["APPROVED", "DECLINED"] as const)
@@ -41,22 +46,50 @@ export default async function VendorPage({ searchParams }: { searchParams: Promi
                     <form key={s} action={decideAccess}>
                       <input type="hidden" name="connectionId" value={r.id} />
                       <input type="hidden" name="status" value={s} />
-                      <button className={button}>
-                        {s === "APPROVED" ? "Approve" : r.status === "APPROVED" ? "Remove access" : "Decline"}
+                      <button className={s === "APPROVED" ? "btn-primary" : "btn-ghost"}>
+                        {s === "APPROVED" ? "Approve" : approved ? "Remove access" : "Decline"}
                       </button>
                     </form>
                   ))}
               </span>
-            </li>
-          ))}
-        </ul>
-      </section>}
-
-      {catalog && <ProductTable
-        kind="VENDOR"
-        initialSearch={q}
-        products={products.map((p) => ({ ...p, totals: stock.get(p.id) ?? { available: 0, onOrder: 0 } }))}
-      />}
+            </div>
+            {approved && (
+              <>
+                <p className="text-zinc-500">
+                  {[dealer.contactName, dealer.phone, dealer.email].filter(Boolean).join(" · ") || "No contact details yet."}
+                  {pricing && (
+                    <span className="block">
+                      {group ? `Buying group: ${group.name}` : "No buying group"} · gets {formatPercent(effectiveDiscount(r))} off list
+                    </span>
+                  )}
+                </p>
+                {pricing && (
+                  <DealerPricingForm connectionId={r.id} groupId={r.groupId} discountBps={r.discountBps} termsDays={r.termsDays} groups={choices} />
+                )}
+                <details>
+                  <summary className="cursor-pointer font-medium text-indigo-600">Edit dealer details</summary>
+                  <div className="pt-3">
+                    <DealerForm
+                      key={r.id}
+                      connectionId={r.id}
+                      notes={r.notes}
+                      values={{
+                        contactName: dealer.contactName ?? "",
+                        phone: dealer.phone ?? "",
+                        email: dealer.email ?? "",
+                        address: dealer.address ?? "",
+                        city: dealer.city ?? "",
+                        state: dealer.state ?? "",
+                        zip: dealer.zip ?? "",
+                      }}
+                    />
+                  </div>
+                </details>
+              </>
+            )}
+          </section>
+        );
+      })}
     </Portal>
   );
 }

@@ -8,7 +8,7 @@ export default async function ImportProductsPage() {
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
       <section className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4">
-        <Link href="/vendor" className="text-sm text-indigo-600 underline">
+        <Link href="/vendor/products" className="text-sm text-indigo-600 underline">
           ← Back to products
         </Link>
         <h2 className="font-semibold">Import products from CSV</h2>

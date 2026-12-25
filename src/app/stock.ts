@@ -86,7 +86,7 @@ const CHANGED = "This stock changed after you opened the page. Check the new num
 
 function refresh(productId: string) {
   revalidatePath(`/vendor/products/${productId}/stock`);
-  revalidatePath("/vendor");
+  revalidatePath("/vendor/products");
 }
 
 /** Sets the quantities and arrival date for one product in one warehouse. */

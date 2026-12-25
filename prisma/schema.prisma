@@ -99,6 +99,15 @@ model Connection {
   discountBps Int?
   // Days to pay after shipment. Null means the default, Net 30.
   termsDays   Int?
+  // The vendor's own record of this dealer. Blank = what the dealer entered.
+  contactName String           @default("")
+  phone       String           @default("")
+  email       String           @default("")
+  address     String           @default("")
+  city        String           @default("")
+  state       String           @default("")
+  zip         String           @default("")
+  notes       String           @default("")
 
   @@unique([vendorId, dealerId])
   @@index([dealerId])

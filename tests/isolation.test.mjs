@@ -178,7 +178,7 @@ try {
 
   // Only what's on screen: the page also carries every row for filtering in the browser.
   const shown = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "");
-  const search = async (q) => shown(await (await get(`/vendor?q=${q}`, vendor.cookie)).text());
+  const search = async (q) => shown(await (await get(`/vendor/products?q=${q}`, vendor.cookie)).text());
   const hit = await search("ice%20maker");
   check([hit.includes("NEW-1"), hit.includes("SV-200")], [true, false], "search by description");
   check((await search("sv-2")).includes("Sample Gas Fryer"), true, "search by model number ignores capitals");
@@ -279,7 +279,7 @@ try {
   const northLink = await link(north);
   const southLinkNow = await link(south);
   const assign = (connection, groupId, discount) =>
-    press("/vendor/pricing", vendor.cookie, [`value="${connection.id}"`], { groupId, discount });
+    press("/vendor", vendor.cookie, [`value="${connection.id}"`, 'name="groupId"'], { groupId, discount });
   await assign(northLink, gold.id, "");
   check([(await prices(north))["SV-100"], (await prices(north))["SV-300"]], [192413, 18813], "the group discount sets the net cost, rounded to the cent");
   check((await prices(south))["SV-100"], 219900, "a dealer outside the group is unaffected");
@@ -302,8 +302,8 @@ try {
   check(northHtml.includes("$1,649.25"), true, "the dealer's page shows their cost");
 
   // Another vendor can neither change this pricing nor lend it a group.
-  const pricingHtml = await (await get("/vendor/pricing", vendor.cookie)).text();
-  const northForm = [...pricingHtml.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes(northLink.id));
+  const pricingHtml = await (await get("/vendor", vendor.cookie)).text();
+  const northForm = [...pricingHtml.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes(northLink.id) && f.includes('name="groupId"'));
   await post("/vendor", rival.cookie, northForm, { groupId: "", discount: "99" });
   check((await link(north)).discountBps, 2500, "another vendor can't change a dealer's discount");
   await addGroup(rival, "Rival Group", "50");
@@ -550,7 +550,7 @@ try {
   await submitOrder(south, unused, "send", [0, 1], 21500 + 1500);
   check([await status(unused.id), await left()], [undefined, [2, 2]], "a dealer who lost approval can't send");
 
-  check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${fryer}"`]), true, "vendor tries to delete an ordered product");
+  check(await press("/vendor/products", vendor.cookie, ['name="productId"', `value="${fryer}"`]), true, "vendor tries to delete an ordered product");
   check(!!(await db.product.findUnique({ where: { id: fryer } })), true, "a product on an open order can't be deleted");
 
   // Cancelling before shipping puts the stock back, once.
@@ -582,8 +582,8 @@ try {
   };
   const billsFor = (poId) => db.bill.findMany({ where: { purchaseOrderId: poId } });
   await assign(await link(north), "", "50");
-  await press("/vendor/pricing", vendor.cookie, [`value="${(await link(north)).id}"`], { groupId: "", discount: "50", terms: "15" });
-  await press("/vendor/pricing", vendor.cookie, [`value="${(await link(south)).id}"`], { groupId: "", discount: "", terms: "999" });
+  await press("/vendor", vendor.cookie, [`value="${(await link(north)).id}"`, 'name="groupId"'], { groupId: "", discount: "50", terms: "15" });
+  await press("/vendor", vendor.cookie, [`value="${(await link(south)).id}"`, 'name="groupId"'], { groupId: "", discount: "", terms: "999" });
   check([(await link(north)).termsDays, (await link(south)).termsDays], [15, null], "vendor sets a dealer's payment terms; unknown terms are refused");
 
   const sendNew = async (who, quantities, total) => {
@@ -862,7 +862,7 @@ try {
   await decide(vendor, southNow.id, "DECLINED");
   check((await link(south)).discountBps, null, "removing a dealer forgets their discount");
 
-  check(await press("/vendor", vendor.cookie, ['name="productId"', `value="${made.id}"`]), true, "vendor has a Delete button");
+  check(await press("/vendor/products", vendor.cookie, ['name="productId"', `value="${made.id}"`]), true, "vendor has a Delete button");
   check([await find("new-1"), await db.specSheet.count({ where: { productId: made.id } })], [null, 0], "delete removes the product and its spec sheet");
   const kept = await db.stockChange.findMany({ where: { vendorId: vendor.id, modelNumber: "NEW-1" } });
   check(
@@ -1134,6 +1134,22 @@ try {
     await post(url, vendor.cookie, pay, { paidOn: today(0), method: "Check" });
     check((await db.supplierPurchase.findUnique({ where: { id: bought.id } })).paidOn, today(0), "and its bill can be marked paid");
     await db.warehouse.delete({ where: { id: warehouse.id } });
+  }
+
+  // ---- The vendor's own record of a dealer ----
+  {
+    const vendor = users.vendor;
+    const link = await db.connection.findFirst({ where: { vendorId: vendor.id, status: "APPROVED" }, include: { dealer: true } });
+    const dealerForm = async () => formsIn(await (await get("/vendor", vendor.cookie)).text()).find((x) => x.includes(link.id) && x.includes('name="notes"'));
+    const form = await dealerForm();
+    const fields = { connectionId: link.id, contactName: "Pat Buyer", phone: "615-555-0142", email: "", address: "", city: "", state: "", zip: "", notes: "Pays by check" };
+    await post("/vendor", vendor.cookie, form.replace(/<(input|textarea)[^>]*name="(?!\$)[^"]*"[^>]*>(\s*[^<]*<\/textarea>)?/g, ""), fields);
+    const saved = await db.connection.findUnique({ where: { id: link.id } });
+    check([saved.contactName, saved.phone, saved.notes], ["Pat Buyer", "615-555-0142", "Pays by check"], "a vendor can edit its record of a dealer");
+    check((await db.company.findUnique({ where: { id: link.dealerId } })).phone, link.dealer.phone, "which leaves the dealer's own account alone");
+    const page = await text("/vendor", vendor);
+    check([page.includes("Pat Buyer"), page.includes('name="modelNumber"')], [true, false], "dealers are listed without the products");
+    await db.connection.update({ where: { id: link.id }, data: { contactName: "", phone: "", notes: "" } });
   }
 
   console.log(`\n${checks} checks passed`);

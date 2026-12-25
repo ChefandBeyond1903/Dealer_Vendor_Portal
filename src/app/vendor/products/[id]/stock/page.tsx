@@ -18,7 +18,7 @@ export default async function ProductStockPage({ params }: { params: Promise<{ i
 
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
-      <Link href="/vendor" className="text-sm text-indigo-600 underline">
+      <Link href="/vendor/products" className="text-sm text-indigo-600 underline">
         ← Back to products
       </Link>
       <h2 className="break-words font-semibold">

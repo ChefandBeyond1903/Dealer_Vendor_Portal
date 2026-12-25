@@ -59,8 +59,8 @@ export async function saveProduct(_: ProductState, form: FormData): Promise<Prod
     }
     throw err;
   }
-  revalidatePath("/vendor");
-  redirect("/vendor");
+  revalidatePath("/vendor/products");
+  redirect("/vendor/products");
 }
 
 export async function deleteProduct(_: ProductState, form: FormData): Promise<ProductState> {
@@ -98,7 +98,7 @@ export async function deleteProduct(_: ProductState, form: FormData): Promise<Pr
     }
     await tx.product.delete({ where: { id: product.id } });
   });
-  revalidatePath("/vendor");
+  revalidatePath("/vendor/products");
   return error ? { error } : {};
 }
 
@@ -141,6 +141,6 @@ export async function importProducts(_: ImportState, form: FormData): Promise<Im
     },
     { timeout: 60_000 },
   );
-  revalidatePath("/vendor");
+  revalidatePath("/vendor/products");
   return { done: `Imported: ${added} added, ${rows.length - added} updated.` };
 }

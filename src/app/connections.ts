@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
+import { DEALER_FIELDS } from "@/lib/dealerDetails";
 
 /*
  * Every action re-checks who is calling — a form can be posted by anyone — and
@@ -24,6 +25,24 @@ export async function requestAccess(form: FormData): Promise<void> {
     await db.connection.update({ where: key, data: { status: "PENDING", requestedAt: new Date(), decidedAt: null } });
   }
   revalidatePath("/dealer");
+}
+
+export type DealerState = { error?: string; done?: string };
+
+/** Saves the vendor's own record of one of its dealers. */
+export async function saveDealerDetails(_: DealerState, form: FormData): Promise<DealerState> {
+  const viewer = await requireCompanyType("VENDOR", "dealers");
+  const where = { id: String(form.get("connectionId") ?? ""), vendorId: viewer.company.id, status: "APPROVED" as const };
+  const connection = await db.connection.findFirst({ where, include: { dealer: true } });
+  if (!connection) return { error: "That dealer is no longer approved." };
+  const typed = (name: string) => String(form.get(name) ?? "").trim().slice(0, 200);
+  const email = typed("email");
+  if (email && !z.email().safeParse(email).success) return { error: "Enter a valid email address." };
+  // Only what differs is kept, so the dealer's own updates still come through.
+  const own = Object.fromEntries(DEALER_FIELDS.map((f) => [f, typed(f) === connection.dealer[f] ? "" : typed(f)]));
+  await db.connection.updateMany({ where, data: { ...own, notes: String(form.get("notes") ?? "").trim().slice(0, 2000) } });
+  revalidatePath("/vendor", "layout");
+  return { done: "Saved." };
 }
 
 /** Vendor approves, declines, or removes (declines) a dealer. */

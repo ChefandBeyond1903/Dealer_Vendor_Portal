@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { CompanyStatus, CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { storeSelect } from "@/lib/store";
+import { dealerDetails } from "@/lib/dealerDetails";
 import { can, firstPage, rolePermissions, type Permission } from "@/lib/permissions";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
@@ -107,13 +108,28 @@ export function listUsers(viewer: Viewer) {
 }
 
 /** Vendor side: every dealer that has asked this vendor for access. */
-export function listDealerRequests(viewer: Viewer) {
-  return db.connection.findMany({
+export async function listDealerRequests(viewer: Viewer) {
+  const contact = { contactName: true, phone: true, email: true, address: true, city: true, state: true, zip: true } as const;
+  const rows = await db.connection.findMany({
     where: { vendorId: viewer.company.id, dealer: { status: "APPROVED" } },
-    // Only the dealer's name crosses over — never its people or other data.
-    select: { id: true, status: true, dealer: { select: { name: true } } },
+    select: {
+      id: true,
+      status: true,
+      groupId: true,
+      discountBps: true,
+      termsDays: true,
+      group: { select: { discountBps: true } },
+      notes: true,
+      ...contact,
+      // Company contact details only — never its people or other data.
+      dealer: { select: { name: true, ...contact } },
+    },
     orderBy: { requestedAt: "asc" },
   });
+  // A dealer that isn't approved shows its name and nothing else.
+  return rows.map((r) =>
+    r.status === "APPROVED" ? r : { ...r, dealer: { name: r.dealer.name, contactName: "", phone: "", email: "", address: "", city: "", state: "", zip: "" } },
+  );
 }
 
 const productFields = {
@@ -378,7 +394,7 @@ export function listVendorInvoices(viewer: Viewer) {
 }
 
 /** A shipped order as an invoice, for the vendor who shipped it or the dealer who ordered. */
-export function getVendorInvoice(viewer: Viewer, orderId: string) {
+function findVendorInvoice(viewer: Viewer, orderId: string) {
   return db.purchaseOrder.findFirst({
     where: {
       id: orderId,
@@ -401,6 +417,17 @@ export function getVendorInvoice(viewer: Viewer, orderId: string) {
       },
     },
   });
+}
+
+/** The invoice, billed to the dealer as this vendor has them on record. */
+export async function getVendorInvoice(viewer: Viewer, orderId: string) {
+  const order = await findVendorInvoice(viewer, orderId);
+  if (!order) return null;
+  const own = await db.connection.findUnique({
+    where: { vendorId_dealerId: { vendorId: order.vendorId, dealerId: order.dealerId } },
+    select: { phone: true, email: true, address: true, city: true, state: true, zip: true },
+  });
+  return { ...order, dealer: dealerDetails(order.dealer, own) };
 }
 
 /** Dealer side: an invoice's items by the vendor that sells them, and the orders already made for it. */
@@ -619,22 +646,6 @@ export function listBuyingGroups(viewer: Viewer) {
       name: true,
       discountBps: true,
       _count: { select: { dealers: { where: { status: "APPROVED" } } } },
-    },
-  });
-}
-
-/** Vendor side: the discount settings of each approved dealer. */
-export function listDealerPricing(viewer: Viewer) {
-  return db.connection.findMany({
-    where: { vendorId: viewer.company.id, status: "APPROVED", dealer: { status: "APPROVED" } },
-    orderBy: { dealer: { nameKey: "asc" } },
-    select: {
-      id: true,
-      groupId: true,
-      discountBps: true,
-      termsDays: true,
-      group: { select: { discountBps: true } },
-      dealer: { select: { name: true } },
     },
   });
 }

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
 import { can } from "@/lib/permissions";
+import { only } from "@/lib/dal";
 import { putBack } from "@/lib/inventoryBack";
 import { money } from "@/lib/productInput";
 import { documentPath, documentTotals, PAYMENT_METHODS } from "@/lib/documents";
@@ -310,7 +311,7 @@ export async function recordVendorPayment(_: SalesState, form: FormData): Promis
 
   const error = await db.$transaction(async (tx) => {
     const sale = await tx.salesOrder.findFirst({
-      where: { purchaseOrderId: orderId, vendorId, invoiceNumber: { not: null } },
+      where: { purchaseOrderId: orderId, vendorId, invoiceNumber: { not: null }, purchaseOrder: { warehouseId: only(viewer) } },
       include: { purchaseOrder: { select: { subtotalCents: true, freightCents: true } } },
     });
     if (!sale) return "Invoice not found.";

@@ -13,6 +13,7 @@ import { documentPdf } from "@/lib/documentPdf";
 import { documentName } from "@/lib/documents";
 import { emailReady, sendEmail } from "@/lib/email";
 import { can } from "@/lib/permissions";
+import { only } from "@/lib/dal";
 import { formatMoney } from "@/lib/money";
 import { money } from "@/lib/productInput";
 import { vendorInvoicePdf } from "@/lib/vendorInvoicePdf";
@@ -114,9 +115,9 @@ async function moveStock(
   });
 }
 
-const shipped = (tx: Prisma.TransactionClient, id: string, vendorId: string) =>
+const shipped = (tx: Prisma.TransactionClient, id: string, vendorId: string, warehouseId?: string) =>
   tx.purchaseOrder.findFirst({
-    where: { id, vendorId, status: "SHIPPED" },
+    where: { id, vendorId, warehouseId, status: "SHIPPED" },
     include: { lines: true, warehouse: true, salesOrder: true, bill: true, vendor: { select: { name: true } } },
   });
 
@@ -142,7 +143,7 @@ export async function editVendorInvoice(_: ActionState, form: FormData): Promise
 
   try {
     await db.$transaction(async (tx) => {
-      const order = await shipped(tx, id, vendorId);
+      const order = await shipped(tx, id, vendorId, only(viewer));
       if (!order?.salesOrder?.invoiceNumber) throw new Refused("Invoice not found.");
       const note = `Invoice ${order.salesOrder.invoiceNumber} changed`;
 
@@ -214,7 +215,7 @@ export async function deleteVendorInvoice(form: FormData): Promise<void> {
   const vendorId = viewer.company.id;
   const id = read(form, "orderId");
   await db.$transaction(async (tx) => {
-    const order = await shipped(tx, id, vendorId);
+    const order = await shipped(tx, id, vendorId, only(viewer));
     if (!order?.salesOrder) return;
     for (const line of order.lines) {
       await moveStock(tx, order, line, -line.quantity, viewer.name, `Invoice ${order.salesOrder.invoiceNumber} deleted`);

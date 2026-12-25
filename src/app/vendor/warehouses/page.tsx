@@ -13,12 +13,14 @@ export default async function WarehousesPage() {
       <Link href="/vendor" className="text-sm text-indigo-600 underline">
         ← Back to products
       </Link>
+      {!viewer.warehouseId && (
+        <section className={card}>
+          <h2 className="mb-2 font-semibold">Add a warehouse</h2>
+          <WarehouseForm />
+        </section>
+      )}
       <section className={card}>
-        <h2 className="mb-2 font-semibold">Add a warehouse</h2>
-        <WarehouseForm />
-      </section>
-      <section className={card}>
-        <h2 className="mb-2 font-semibold">Your warehouses</h2>
+        <h2 className="mb-2 font-semibold">{viewer.warehouseId ? "Your warehouse" : "Your warehouses"}</h2>
         {warehouses.length === 0 && <p className="text-sm text-zinc-500">No warehouses yet.</p>}
         <ul className="divide-y divide-zinc-100">
           {warehouses.map((w) => (
@@ -26,7 +28,11 @@ export default async function WarehousesPage() {
               <p className="text-sm text-zinc-500">
                 {w.available} available · {w.onOrder} on order
               </p>
-              <WarehouseForm id={w.id} name={w.name} address={w.address} />
+              {viewer.warehouseId ? (
+                <p className="text-sm font-medium">{[w.name, w.address].filter(Boolean).join(" · ")}</p>
+              ) : (
+                <WarehouseForm id={w.id} name={w.name} address={w.address} />
+              )}
             </li>
           ))}
         </ul>

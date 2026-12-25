@@ -16,6 +16,13 @@ const password = z.string().min(10, "Use a password of at least 10 characters.")
 const read = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 const asRole = (value: string): Role | null => (Object.hasOwn(ROLES, value) ? (value as Role) : null);
 
+/** The warehouse chosen for someone: null for all, undefined if it isn't this company's. */
+async function chosenWarehouse(companyId: string, role: Role, id: string) {
+  if (role === "ADMIN" || !id) return null;
+  const found = await db.warehouse.findFirst({ where: { id, vendorId: companyId }, select: { id: true } });
+  return found?.id;
+}
+
 export async function addUser(_: UserState, form: FormData): Promise<UserState> {
   const viewer = await requireAdmin();
   const name = read(form, "name").slice(0, 100);
@@ -26,6 +33,8 @@ export async function addUser(_: UserState, form: FormData): Promise<UserState> 
   if (!email.success) return { error: "Enter a valid email address." };
   if (!secret.success) return { error: secret.error.issues[0].message };
   if (!role) return { error: "Choose a role." };
+  const warehouseId = await chosenWarehouse(viewer.company.id, role, read(form, "warehouseId"));
+  if (warehouseId === undefined) return { error: "Choose a warehouse." };
   try {
     await db.user.create({
       data: {
@@ -33,6 +42,7 @@ export async function addUser(_: UserState, form: FormData): Promise<UserState> 
         email: email.data,
         companyId: viewer.company.id,
         role,
+        warehouseId,
         permissions: (await getRolePermissions(viewer))[role].join(","),
         passwordHash: await hashPassword(secret.data),
       },
@@ -62,11 +72,14 @@ export async function saveUser(_: UserState, form: FormData): Promise<UserState>
   const secret = typed ? password.safeParse(typed) : null;
   if (secret && !secret.success) return { error: secret.error.issues[0].message };
   const active = form.has("active");
+  const warehouseId = await chosenWarehouse(viewer.company.id, role, read(form, "warehouseId"));
+  if (warehouseId === undefined) return { error: "Choose a warehouse." };
 
   const { count } = await db.user.updateMany({
     where: { id, companyId: viewer.company.id },
     data: {
       role,
+      warehouseId,
       permissions: allowed.join(","),
       active,
       ...(secret ? { passwordHash: await hashPassword(secret.data) } : {}),

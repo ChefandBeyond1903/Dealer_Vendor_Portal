@@ -22,6 +22,8 @@ export type Viewer = {
   email: string;
   role: string;
   permissions: string[];
+  /** The one warehouse this person works in, or null for all of them. */
+  warehouseId: string | null;
   company: { id: string; name: string; type: CompanyType; status: CompanyStatus };
 };
 
@@ -47,10 +49,18 @@ export const getAccount = cache(async (): Promise<Viewer | null> => {
       email: true,
       role: true,
       permissions: true,
+      warehouseId: true,
       company: { select: { id: true, name: true, type: true, status: true } },
     },
   });
-  return user && { ...user, permissions: user.permissions.split(",").filter(Boolean) };
+  return (
+    user && {
+      ...user,
+      permissions: user.permissions.split(",").filter(Boolean),
+      // Admins always see every warehouse.
+      warehouseId: user.role === "ADMIN" ? null : user.warehouseId,
+    }
+  );
 });
 
 /** The signed-in user of an APPROVED company, or null. Checked on every request. */
@@ -90,7 +100,7 @@ export async function getRolePermissions(viewer: Viewer) {
 export function listUsers(viewer: Viewer) {
   return db.user.findMany({
     where: { companyId: viewer.company.id },
-    select: { id: true, name: true, email: true, role: true, permissions: true, active: true },
+    select: { id: true, name: true, email: true, role: true, permissions: true, active: true, warehouseId: true },
     orderBy: { createdAt: "asc" },
   });
 }
@@ -263,6 +273,9 @@ export function listApprovedVendors(viewer: Viewer) {
   });
 }
 
+/** Prisma filter for the viewer's warehouse: undefined (no filter) if they see all. */
+export const only = (viewer: Viewer) => viewer.warehouseId ?? undefined;
+
 const orderInclude = {
   lines: { orderBy: { modelNumber: "asc" } },
   warehouse: { select: { name: true } },
@@ -320,7 +333,7 @@ export function getOrderForPdf(viewer: Viewer, id: string) {
   return db.purchaseOrder.findFirst({
     where:
       viewer.company.type === "VENDOR"
-        ? { id, vendorId: viewer.company.id, status: { not: "DRAFT" } }
+        ? { id, vendorId: viewer.company.id, warehouseId: only(viewer), status: { not: "DRAFT" } }
         : { id, dealerId: viewer.company.id },
     omit: { memo: true },
     include: {
@@ -334,7 +347,7 @@ export function getOrderForPdf(viewer: Viewer, id: string) {
 /** Vendor side. Drafts have no sales order, so a vendor can never see one. */
 export function listSalesOrders(viewer: Viewer) {
   return db.salesOrder.findMany({
-    where: { vendorId: viewer.company.id },
+    where: { vendorId: viewer.company.id, purchaseOrder: { warehouseId: only(viewer) } },
     include: vendorOrder,
     orderBy: { number: "desc" },
     take: PRODUCT_PAGE,
@@ -343,7 +356,7 @@ export function listSalesOrders(viewer: Viewer) {
 
 export function getSalesOrder(viewer: Viewer, id: string) {
   return db.salesOrder.findFirst({
-    where: { id, vendorId: viewer.company.id },
+    where: { id, vendorId: viewer.company.id, purchaseOrder: { warehouseId: only(viewer) } },
     include: vendorOrder,
   });
 }
@@ -351,7 +364,7 @@ export function getSalesOrder(viewer: Viewer, id: string) {
 /** Vendor side: the invoices for shipped orders, newest first. */
 export function listVendorInvoices(viewer: Viewer) {
   return db.salesOrder.findMany({
-    where: { vendorId: viewer.company.id, invoiceNumber: { not: null } },
+    where: { vendorId: viewer.company.id, invoiceNumber: { not: null }, purchaseOrder: { warehouseId: only(viewer) } },
     include: {
       purchaseOrder: { select: { number: true, subtotalCents: true, freightCents: true, dealer: { select: { name: true } } } },
     },
@@ -366,7 +379,9 @@ export function getVendorInvoice(viewer: Viewer, orderId: string) {
     where: {
       id: orderId,
       status: "SHIPPED",
-      ...(viewer.company.type === "VENDOR" ? { vendorId: viewer.company.id } : { dealerId: viewer.company.id }),
+      ...(viewer.company.type === "VENDOR"
+        ? { vendorId: viewer.company.id, warehouseId: only(viewer) }
+        : { dealerId: viewer.company.id }),
     },
     omit: { memo: true },
     include: {
@@ -621,11 +636,16 @@ export function listDealerPricing(viewer: Viewer) {
 
 /* The functions below are for the vendor; dealers get stock only via getApprovedCatalog. */
 
+/** For assigning staff: an admin's choice of warehouses. */
+export function listWarehouseNames(viewer: Viewer) {
+  return db.warehouse.findMany({ where: { vendorId: viewer.company.id }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } });
+}
+
 export async function listWarehouses(viewer: Viewer) {
   const vendorId = viewer.company.id;
   const [warehouses, totals] = await Promise.all([
-    db.warehouse.findMany({ where: { vendorId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true } }),
-    db.stock.groupBy({ by: ["warehouseId"], where: { warehouse: { vendorId } }, _sum: { available: true, onOrder: true } }),
+    db.warehouse.findMany({ where: { vendorId, id: only(viewer) }, orderBy: { nameKey: "asc" }, select: { id: true, name: true, address: true } }),
+    db.stock.groupBy({ by: ["warehouseId"], where: { warehouseId: only(viewer), warehouse: { vendorId } }, _sum: { available: true, onOrder: true } }),
   ]);
   return warehouses.map((w) => {
     const sum = totals.find((t) => t.warehouseId === w.id)?._sum;
@@ -637,7 +657,7 @@ export async function listWarehouses(viewer: Viewer) {
 export async function stockTotals(viewer: Viewer, productIds: string[]) {
   const rows = await db.stock.groupBy({
     by: ["productId"],
-    where: { productId: { in: productIds }, product: { vendorId: viewer.company.id } },
+    where: { productId: { in: productIds }, warehouseId: only(viewer), product: { vendorId: viewer.company.id } },
     _sum: { available: true, onOrder: true },
   });
   return new Map(rows.map((r) => [r.productId, { available: r._sum.available ?? 0, onOrder: r._sum.onOrder ?? 0 }]));
@@ -646,7 +666,7 @@ export async function stockTotals(viewer: Viewer, productIds: string[]) {
 /** One product's stock in every warehouse, including the empty ones. */
 export function listProductStock(viewer: Viewer, productId: string) {
   return db.warehouse.findMany({
-    where: { vendorId: viewer.company.id },
+    where: { vendorId: viewer.company.id, id: only(viewer) },
     orderBy: { nameKey: "asc" },
     select: {
       id: true,
@@ -664,7 +684,7 @@ export const HISTORY_PAGE = 100;
 /** Newest first. */
 export async function listStockHistory(viewer: Viewer, { productId, page = 1 }: { productId?: string; page?: number }) {
   const rows = await db.stockChange.findMany({
-    where: { vendorId: viewer.company.id, productId },
+    where: { vendorId: viewer.company.id, productId, warehouseId: only(viewer) },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     skip: (page - 1) * HISTORY_PAGE,
     take: HISTORY_PAGE + 1,

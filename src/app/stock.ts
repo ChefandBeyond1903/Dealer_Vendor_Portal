@@ -21,6 +21,7 @@ const warehouseSchema = z.object({
 /** Creates a warehouse, or renames it when the form carries an id. */
 export async function saveWarehouse(_: StockState, form: FormData): Promise<StockState> {
   const viewer = await requireCompanyType("VENDOR", "stock");
+  if (viewer.warehouseId) return { error: "Only someone with access to all warehouses can add or change them." };
   const parsed = warehouseSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const data = { ...parsed.data, nameKey: parsed.data.name.toLowerCase() };
@@ -61,6 +62,7 @@ const stockSchema = z.object({
 /** The product and warehouse, only if both belong to this vendor. */
 async function ownPair(tx: Prisma.TransactionClient, viewer: Viewer, productId: string, warehouseId: string) {
   const vendorId = viewer.company.id;
+  if (viewer.warehouseId && warehouseId !== viewer.warehouseId) return null;
   const product = await tx.product.findFirst({ where: { id: productId, vendorId }, select: { modelNumber: true } });
   const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId, vendorId }, select: { name: true } });
   if (!product || !warehouse) return null;

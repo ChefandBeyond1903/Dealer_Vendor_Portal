@@ -152,6 +152,7 @@ model Warehouse {
   stock        Stock[]
   stockChanges StockChange[]
   orders       PurchaseOrder[]
+  staff        User[]
 
   @@unique([vendorId, nameKey])
 }
@@ -593,6 +594,9 @@ model User {
   // Comma-separated; not used for admins, who can do everything.
   permissions  String    @default("")
   active       Boolean   @default(true)
+  // Vendor staff tied to one warehouse see only its orders and stock. Null = all.
+  warehouseId  String?
+  warehouse    Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   // Exactly one company per user.
   companyId    String
   company      Company   @relation(fields: [companyId], references: [id])

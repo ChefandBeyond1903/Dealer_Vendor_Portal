@@ -1078,6 +1078,30 @@ try {
     await db.user.delete({ where: { id: staff.id } });
   }
 
+  // ---- Vendor staff tied to one warehouse ----
+  {
+    const vendorId = users.vendor.id;
+    const sold = await db.salesOrder.findFirst({ where: { vendorId }, include: { purchaseOrder: true } });
+    const here = sold.purchaseOrder.warehouseId;
+    const elsewhere = await db.warehouse.create({ data: { vendorId, name: `Far ${stamp}`, nameKey: `far ${stamp}` } });
+    const addForm = formsIn(await (await get("/users", users.vendor.cookie)).text()).find((x) => x.includes('name="email"'));
+    const foreign = await db.warehouse.create({ data: { vendorId: south.id, name: `Not yours ${stamp}`, nameKey: `no ${stamp}` } });
+    const email = `picker${stamp}@example.com`;
+    const fields = { name: "Pat Picker", email, password: "Picker-pass-12345", role: "MANAGER" };
+    await post("/users", users.vendor.cookie, addForm, { ...fields, warehouseId: foreign.id });
+    check(await db.user.count({ where: { email } }), 0, "staff can't be put in another company's warehouse");
+    await post("/users", users.vendor.cookie, addForm, { ...fields, warehouseId: elsewhere.id });
+    const pat = { cookie: (await submit("/login", { email, password: "Picker-pass-12345" })).cookie };
+    const url = `/vendor/orders/${sold.id}`;
+    check([(await get(url, users.vendor.cookie)).status, (await get(url, pat.cookie)).status], [200, 404], "staff don't see another warehouse's orders");
+    const mine = await text("/vendor/warehouses", pat);
+    check([mine.includes(elsewhere.name), mine.includes("Add a warehouse")], [true, false], "they see only their warehouse and can't add one");
+    await db.user.update({ where: { email }, data: { warehouseId: here } });
+    check((await get(url, pat.cookie)).status, 200, "and do see their own warehouse's orders");
+    await db.user.delete({ where: { email } });
+    await db.warehouse.deleteMany({ where: { id: { in: [elsewhere.id, foreign.id] } } });
+  }
+
   console.log(`\n${checks} checks passed`);
 } finally {
   server.kill();

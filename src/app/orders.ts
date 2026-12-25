@@ -11,6 +11,7 @@ import { syncBillExpenses } from "@/lib/billBooks";
 import { nextInvoiceNumber } from "@/lib/invoiceNumber";
 import { businessDay, DEFAULT_TERMS_DAYS } from "@/lib/terms";
 import { can } from "@/lib/permissions";
+import { only } from "@/lib/dal";
 import { optionalMoney } from "@/lib/productInput";
 import { estimateShipping } from "@/lib/shipping";
 
@@ -197,7 +198,7 @@ export async function changeOrder(_: OrderState, form: FormData): Promise<OrderS
   if (!viewer) redirect("/login");
   const id = String(form.get("orderId") ?? "");
   const isVendor = viewer.company.type === "VENDOR";
-  const mine = isVendor ? { id, vendorId: viewer.company.id } : { id, dealerId: viewer.company.id };
+  const mine = isVendor ? { id, vendorId: viewer.company.id, warehouseId: only(viewer) } : { id, dealerId: viewer.company.id };
   if (form.get("intent") !== "cancel" || !can(viewer, isVendor ? "sales_orders" : "purchase_orders")) return { error: "Not allowed." };
 
   const done = await db.$transaction(async (tx) => {
@@ -269,7 +270,7 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
   try {
     await db.$transaction(async (tx) => {
       const order = await tx.purchaseOrder.findFirst({
-        where: { id, vendorId },
+        where: { id, vendorId, warehouseId: only(viewer) },
         include: { salesOrder: true, lines: true, vendor: { select: { name: true } } },
       });
       if (!order?.salesOrder) throw new Refused("Order not found.");
@@ -338,7 +339,7 @@ export async function setInvoiceNumber(_: OrderState, form: FormData): Promise<O
 
   try {
     await db.$transaction(async (tx) => {
-      const sale = await tx.salesOrder.findFirst({ where: { purchaseOrderId: id, vendorId, invoiceNumber: { not: null } } });
+      const sale = await tx.salesOrder.findFirst({ where: { purchaseOrderId: id, vendorId, invoiceNumber: { not: null }, purchaseOrder: { warehouseId: only(viewer) } } });
       if (!sale) throw new Refused("Invoice not found.");
       if (await tx.salesOrder.count({ where: { vendorId, invoiceNumber, id: { not: sale.id } } })) {
         throw new Refused(`You already have an invoice ${invoiceNumber}.`);

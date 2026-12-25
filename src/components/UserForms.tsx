@@ -5,7 +5,23 @@ import { addUser, deleteUser, saveRoles, saveUser, type UserState } from "@/app/
 import { permissionsFor, ROLES, type Permission, type Role } from "@/lib/permissions";
 
 type Kind = "VENDOR" | "DEALER" | "ADMIN";
-export type UserRow = { id: string; name: string; email: string; role: Role; permissions: string[]; active: boolean };
+export type UserRow = { id: string; name: string; email: string; role: Role; permissions: string[]; active: boolean; warehouseId: string | null };
+type Warehouse = { id: string; name: string };
+
+/** Which warehouse someone works in; only shown to vendors that have any. */
+const WarehouseSelect = ({ warehouses, value, onChange }: { warehouses: Warehouse[]; value: string; onChange: (id: string) => void }) => (
+  <label className="w-full sm:w-48">
+    <span className="label">Warehouse</span>
+    <select name="warehouseId" value={value} onChange={(e) => onChange(e.target.value)} className="input">
+      <option value="">All warehouses</option>
+      {warehouses.map((w) => (
+        <option key={w.id} value={w.id}>
+          {w.name}
+        </option>
+      ))}
+    </select>
+  </label>
+);
 
 /** Sends the form without React clearing what was typed. */
 function keep(action: (data: FormData) => void) {
@@ -33,7 +49,8 @@ const RoleSelect = ({ value, onChange }: { value: Role; onChange?: (role: Role) 
   </select>
 );
 
-export function AddUserForm({ kind }: { kind: Kind }) {
+export function AddUserForm({ kind, warehouses }: { kind: Kind; warehouses: Warehouse[] }) {
+  const [warehouseId, setWarehouseId] = useState("");
   const [state, action, pending] = useActionState<UserState, FormData>(addUser, {});
   const [role, setRole] = useState<Role>(kind === "ADMIN" ? "ADMIN" : "SALES");
   return (
@@ -55,6 +72,9 @@ export function AddUserForm({ kind }: { kind: Kind }) {
           <span className="label">Role</span>
           <RoleSelect value={role} onChange={setRole} />
         </label>
+      )}
+      {role !== "ADMIN" && warehouses.length > 0 && (
+        <WarehouseSelect warehouses={warehouses} value={warehouseId} onChange={setWarehouseId} />
       )}
       <div className="self-end">
         <button disabled={pending} className="btn-primary w-full">
@@ -123,7 +143,8 @@ export function RoleSettings({ kind, usual }: { kind: Kind; usual: Record<Role, 
   );
 }
 
-export function UserCard({ user, kind, usual }: { user: UserRow; kind: Kind; usual: Record<Role, Permission[]> }) {
+export function UserCard({ user, kind, usual, warehouses }: { user: UserRow; kind: Kind; usual: Record<Role, Permission[]>; warehouses: Warehouse[] }) {
+  const [warehouseId, setWarehouseId] = useState(user.warehouseId ?? "");
   const [state, action, pending] = useActionState<UserState, FormData>(saveUser, {});
   const [role, setRole] = useState(user.role);
   const [allowed, setAllowed] = useState(() => new Set(user.permissions));
@@ -158,6 +179,9 @@ export function UserCard({ user, kind, usual }: { user: UserRow; kind: Kind; usu
                 }}
               />
             </label>
+          )}
+          {role !== "ADMIN" && warehouses.length > 0 && (
+            <WarehouseSelect warehouses={warehouses} value={warehouseId} onChange={setWarehouseId} />
           )}
           <label className="w-56">
             <span className="label">New password (optional)</span>

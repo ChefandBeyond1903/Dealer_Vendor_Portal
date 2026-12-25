@@ -133,3 +133,12 @@ private data must filter on it. `npm run build && npm test` checks this.
   the browser. They are in the database now, and hosts such as Vercel reject
   requests over about 4.5 MB.
 - Add email verification and password reset.
+
+## Bills, expenses and rebates (dealers)
+
+- **Bills** works like the POS: search, All / Open / Overdue / Paid, date range (this month by default), sortable columns and pages. Vendor bills and expenses share the list.
+- A bill opens in a pop-up: bill number, dates, terms, payment method, paid date, memo, quantities and unit costs, shipping and other fees, early-pay discount, vendor credit, mark paid, reopen, delete.
+- Fees are booked as operating expenses. The vendor's original amount is kept.
+- Below the list: operating expenses by category, recurring expenses (posted 5 days before they are due, when the page is opened) and rebates received.
+- All of it is private to the dealer.
+

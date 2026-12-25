@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getViewer, requireCompanyType } from "@/lib/dal";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
+import { syncBillExpenses } from "@/lib/billBooks";
 import { businessDay, DEFAULT_TERMS_DAYS } from "@/lib/terms";
 import { optionalMoney } from "@/lib/productInput";
 import { estimateShipping } from "@/lib/shipping";
@@ -257,7 +258,10 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
 
   try {
     await db.$transaction(async (tx) => {
-      const order = await tx.purchaseOrder.findFirst({ where: { id, vendorId }, include: { salesOrder: true } });
+      const order = await tx.purchaseOrder.findFirst({
+        where: { id, vendorId },
+        include: { salesOrder: true, lines: true, vendor: { select: { name: true } } },
+      });
       if (!order?.salesOrder) throw new Refused("Order not found.");
       // An order sent without a freight price needs one before it can be billed.
       const freightCents = order.freightCents ?? freight.data;
@@ -274,8 +278,16 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
         select: { termsDays: true },
       });
       const termsDays = link?.termsDays ?? DEFAULT_TERMS_DAYS;
-      await tx.bill.create({
+      const bill = await tx.bill.create({
         data: {
+          billDate: businessDay(),
+          vendorAmountCents: order.subtotalCents + freightCents,
+          shippingCents: freightCents,
+          lines: {
+            create: order.lines.map((l) => ({
+              modelNumber: l.modelNumber, description: l.description, quantity: l.quantity, unitCostCents: l.unitCostCents,
+            })),
+          },
           vendorId,
           dealerId: order.dealerId,
           purchaseOrderId: id,
@@ -285,6 +297,7 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
           dueDate: businessDay(termsDays),
         },
       });
+      await syncBillExpenses(tx, bill, order.vendor.name);
     });
   } catch (err) {
     if (!(err instanceof Refused)) throw err;
@@ -308,7 +321,10 @@ export async function receiveOrder(_: OrderState, form: FormData): Promise<Order
       data: { receivedAt: new Date() },
     });
     if (!claimed.count) return false;
-    for (const line of await tx.purchaseOrderLine.findMany({ where: { orderId: id } })) {
+    // What the dealer's bill says arrived, if they corrected it.
+    const billed = await tx.billLine.findMany({ where: { bill: { purchaseOrderId: id, dealerId } } });
+    for (const line of billed.length ? billed : await tx.purchaseOrderLine.findMany({ where: { orderId: id } })) {
+      if (!line.quantity) continue;
       const key = { dealerId, modelKey: line.modelNumber.toLowerCase() };
       const item = await tx.dealerItem.findUnique({ where: { dealerId_modelKey: key } });
       if (item) {
@@ -333,13 +349,4 @@ export async function receiveOrder(_: OrderState, form: FormData): Promise<Order
   });
   revalidatePath("/dealer", "layout");
   return done ? {} : { error: "This order can't be received, or already has been." };
-}
-
-export async function payBill(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
-  await db.bill.updateMany({
-    where: { id: String(form.get("billId") ?? ""), dealerId: viewer.company.id, status: "OPEN" },
-    data: { status: "PAID", paidAt: new Date() },
-  });
-  revalidatePath("/dealer", "layout");
 }

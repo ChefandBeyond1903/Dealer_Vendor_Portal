@@ -22,6 +22,9 @@ enum CompanyStatus {
 }
 
 model Company {
+  expenses     Expense[]
+  recurring    RecurringExpense[]
+  rebates      VendorRebate[]
   dealerPrices DealerPrice[]
   id        String      @id @default(cuid())
   name      String
@@ -354,6 +357,24 @@ model Bill {
   createdAt        DateTime      @default(now())
   paidAt           DateTime?
 
+  // The dealer's own record of the bill, kept like the POS's.
+  billNumber          String     @default("")
+  billDate            String     @default("")
+  // What the vendor billed, whatever the dealer has since corrected.
+  vendorAmountCents   Int        @default(0)
+  memo                String     @default("")
+  paymentMethod       String     @default("")
+  paidOn              String     @default("")
+  shippingCents       Int        @default(0)
+  minOrderFeeCents    Int        @default(0)
+  dropShipFeeCents    Int        @default(0)
+  processingFeeBps    Int        @default(0)
+  processingFeeCents  Int        @default(0)
+  earlyPayDiscountBps Int        @default(0)
+  vendorCreditCents   Int        @default(0)
+  lines               BillLine[]
+  expenses            Expense[]
+
   @@index([dealerId, status, dueDate])
 }
 
@@ -462,6 +483,61 @@ model DealerPrice {
   priceCents Int
 
   @@id([dealerId, productId])
+}
+
+model BillLine {
+  id            String @id @default(cuid())
+  billId        String
+  bill          Bill   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  modelNumber   String
+  description   String
+  quantity      Int
+  unitCostCents Int
+}
+
+// A dealer's operating expenses. Ones with a billId are that bill's fees.
+model Expense {
+  id            String   @id @default(cuid())
+  dealerId      String
+  dealer        Company  @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  billId        String?
+  bill          Bill?    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  category      String
+  payee         String   @default("")
+  amountCents   Int
+  expenseDate   String
+  memo          String   @default("")
+  status        String   @default("PAID")
+  paymentMethod String   @default("Check")
+  createdAt     DateTime @default(now())
+}
+
+model RecurringExpense {
+  id            String  @id @default(cuid())
+  dealerId      String
+  dealer        Company @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  category      String
+  payee         String  @default("")
+  amountCents   Int
+  memo          String  @default("")
+  status        String  @default("UNPAID")
+  paymentMethod String  @default("Check")
+  frequency     String  @default("MONTHLY")
+  nextDate      String
+  anchorDay     Int
+  active        Boolean @default(true)
+}
+
+model VendorRebate {
+  id           String   @id @default(cuid())
+  dealerId     String
+  dealer       Company  @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  source       String   @default("VENDOR")
+  vendor       String
+  amountCents  Int
+  receivedDate String
+  memo         String   @default("")
+  createdAt    DateTime @default(now())
 }
 
 model User {

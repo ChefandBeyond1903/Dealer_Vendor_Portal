@@ -239,15 +239,22 @@ const orderInclude = {
 } as const;
 
 /** Dealer side: the viewer's bills, unpaid first, soonest due first. */
-export function listBills(viewer: Viewer) {
-  return db.bill.findMany({
-    where: { dealerId: viewer.company.id },
-    include: {
-      vendor: { select: { name: true } },
-      purchaseOrder: { select: { id: true, number: true } },
-    },
-    orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "asc" }],
-  });
+const billInclude = {
+  vendor: { select: { name: true } },
+  purchaseOrder: { select: { id: true, number: true } },
+  lines: { orderBy: { modelNumber: "asc" } },
+} as const;
+
+/** Dealer side: everything on the Bills page. */
+export async function listBooks(viewer: Viewer) {
+  const dealerId = viewer.company.id;
+  const [bills, expenses, recurring, rebates] = await Promise.all([
+    db.bill.findMany({ where: { dealerId }, include: billInclude, orderBy: [{ status: "asc" }, { dueDate: "asc" }], take: LIST_LIMIT }),
+    db.expense.findMany({ where: { dealerId }, orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }], take: LIST_LIMIT }),
+    db.recurringExpense.findMany({ where: { dealerId }, orderBy: { nextDate: "asc" } }),
+    db.vendorRebate.findMany({ where: { dealerId }, orderBy: { receivedDate: "desc" }, take: LIST_LIMIT }),
+  ]);
+  return { bills, expenses, recurring, rebates };
 }
 
 export function listPurchaseOrders(viewer: Viewer) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { changeOrder, deleteDraft, payBill, receiveOrder, shipOrder, type OrderState } from "@/app/orders";
+import { changeOrder, deleteDraft, receiveOrder, shipOrder, type OrderState } from "@/app/orders";
 
 export function CancelOrderButton({ orderId }: { orderId: string }) {
   const [state, action, pending] = useActionState<OrderState, FormData>(changeOrder, {});
@@ -90,20 +90,6 @@ export function ReceiveButton({ orderId }: { orderId: string }) {
         Receive into my inventory
       </button>
       {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
-    </form>
-  );
-}
-
-export function PayBillButton({ billId }: { billId: string }) {
-  return (
-    <form
-      action={payBill}
-      onSubmit={(e) => {
-        if (!confirm("Mark this bill as paid?")) e.preventDefault();
-      }}
-    >
-      <input type="hidden" name="billId" value={billId} />
-      <button className="rounded-md border border-zinc-300 px-3 py-1 text-sm">Mark paid</button>
     </form>
   );
 }

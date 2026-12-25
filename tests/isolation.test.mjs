@@ -643,14 +643,59 @@ try {
   );
 
   // Paying.
-  const billForm = formsIn(await (await get("/dealer/bills", north.cookie)).text()).find((x) => x.includes(`value="${bill.id}"`));
-  await post("/dealer", south.cookie, billForm, {});
-  await post("/vendor", vendor.cookie, billForm, {});
+  const billPath = `/dealer/bills?open=${bill.id}`;
+  const billFormOf = async () => formsIn(await (await get(billPath, north.cookie)).text()).find((x) => x.includes(`value="${bill.id}"`) && x.includes('name="billNumber"'));
+  const billForm = await billFormOf();
+  check(formsIn(await (await get(billPath, south.cookie)).text()).some((x) => x.includes(`value="${bill.id}"`)), false, "another dealer can't open the bill");
+  await post(billPath, south.cookie, billForm, { intent: "paid" });
+  await post("/vendor", vendor.cookie, billForm, { intent: "paid" });
   check((await billsFor(order.id))[0].status, "OPEN", "nobody else can mark the bill paid");
-  await post("/dealer/bills", north.cookie, billForm, {});
+  await post(billPath, north.cookie, billForm, { intent: "paid" });
   const paid = (await billsFor(order.id))[0];
-  await post("/dealer/bills", north.cookie, billForm, {});
+  await post(billPath, north.cookie, billForm, { intent: "paid" });
   check([paid.status, !!paid.paidAt, (await billsFor(order.id))[0].paidAt.getTime() === paid.paidAt.getTime()], ["PAID", true, true], "the dealer marks a bill paid, once");
+
+  // ---- Bills as in the POS: fees, credits, expenses, recurring and rebates ----
+  const theBill = async () => (await billsFor(order.id))[0];
+  const feeRows = async () => (await db.expense.findMany({ where: { billId: bill.id }, orderBy: { amountCents: "asc" } })).map((e) => [e.category, e.amountCents, e.status]);
+  await post(billPath, north.cookie, billForm, { intent: "reopen" });
+  check([(await theBill()).status, (await feeRows()).map((r) => r[2])], ["OPEN", ["UNPAID"]], "a bill can be reopened, and its fee with it");
+  const before = await theBill();
+  await post(billPath, north.cookie, await billFormOf(), {
+    intent: "save", billNumber: "INV-9", shipping: "20", minOrder: "5", dropShip: "0", processingMode: "$", processing: "0", earlyPct: "2", credit: "100",
+  });
+  const changed = await theBill();
+  const items = before.amountCents - before.shippingCents;
+  const off = Math.round((items - 10000) * 0.02);
+  check(
+    [changed.billNumber, changed.amountCents, changed.vendorAmountCents],
+    ["INV-9", items + 2500 - off - 10000, before.amountCents],
+    "fees, discount and credit change the total; the vendor's figure is kept",
+  );
+  check(await feeRows(), [["Minimum Order Fee", 500, "UNPAID"], ["Shipping & postage", 2000, "UNPAID"]], "fees are booked as expenses");
+  await post(billPath, north.cookie, await billFormOf(), { intent: "save", credit: "999999" });
+  check((await theBill()).amountCents, changed.amountCents, "a credit bigger than the bill is refused");
+
+  const booksForm = async (who, mark) => formsIn(await (await get("/dealer/bills", who.cookie)).text()).find((x) => x.includes(mark));
+  const rent = { category: "Rent", payee: "LANDLORD-X", amount: "1200", expenseDate: today(0), status: "UNPAID", paymentMethod: "Check" };
+  await post("/dealer/bills", north.cookie, await booksForm(north, 'name="expenseDate"'), rent);
+  const [expense] = await db.expense.findMany({ where: { dealerId: north.id, billId: null } });
+  check([expense.amountCents, expense.status], [120000, "UNPAID"], "a dealer adds an expense");
+  check((await text("/dealer/bills", north)).includes("LANDLORD-X"), true, "it shows with the bills");
+  const expensePath = `/dealer/bills?expense=${expense.id}`;
+  const editExpense = formsIn(await (await get(expensePath, north.cookie)).text()).find((x) => x.includes(`value="${expense.id}"`) && x.includes('name="category"'));
+  await post(expensePath, south.cookie, editExpense, { ...rent, amount: "1" });
+  check((await db.expense.findUnique({ where: { id: expense.id } })).amountCents, 120000, "another dealer can't change it");
+  check((await text("/dealer/bills", south)).includes("LANDLORD-X"), false, "or see it");
+
+  await post("/dealer/bills", north.cookie, await booksForm(north, 'name="nextDate"'), { ...rent, category: "Insurance", payee: "INSURER-X", amount: "90", nextDate: today(0), frequency: "MONTHLY" });
+  await get("/dealer/bills", north.cookie);
+  await get("/dealer/bills", north.cookie);
+  const posted = await db.expense.findMany({ where: { dealerId: north.id, payee: "INSURER-X" } });
+  check([posted.length, posted[0].expenseDate], [1, today(0)], "a due recurring bill posts once");
+
+  await post("/dealer/bills", north.cookie, await booksForm(north, 'name="receivedDate"'), { source: "VENDOR", vendor: "REBATE-X", amount: "50", receivedDate: today(0) });
+  check([(await db.vendorRebate.findMany()).map((r) => [r.dealerId, r.amountCents]), (await text("/dealer/bills", south)).includes("REBATE-X")], [[[north.id, 5000]], false], "rebates are recorded and private");
 
   // ---- Customers, quotes and invoices ----
   /** The words drawn on a PDF. */

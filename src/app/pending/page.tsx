@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/app/actions";
-import { getAccount, homeFor } from "@/lib/dal";
+import { getAccount, landingFor } from "@/lib/dal";
 
 export default async function PendingPage() {
   const account = await getAccount();
   if (!account) redirect("/login");
-  if (account.company.status === "APPROVED") redirect(homeFor(account.company.type));
+  if (account.company.status === "APPROVED") redirect(landingFor(account));
   const waiting = account.company.status === "PENDING";
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-3 p-4 text-sm">

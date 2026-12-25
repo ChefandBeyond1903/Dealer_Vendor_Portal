@@ -4,7 +4,7 @@ import { StockHistory } from "@/components/StockHistory";
 import { listStockHistory, requireCompanyType } from "@/lib/dal";
 
 export default async function StockHistoryPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "stock");
   const page = Math.max(1, Math.min(10000, Math.trunc(Number((await searchParams).page)) || 1));
   const { changes, more } = await listStockHistory(viewer, { page });
   return (

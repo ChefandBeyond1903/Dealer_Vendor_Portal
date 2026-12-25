@@ -7,7 +7,7 @@ import { getDocument, getOrderForm, requireCompanyType } from "@/lib/dal";
 import { orderBuyer } from "@/lib/orderBuyer";
 
 export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ vendor?: string; warehouse?: string; invoice?: string }> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   const { vendor, warehouse, invoice } = await searchParams;
   const form = typeof vendor === "string" ? await getOrderForm(viewer, vendor) : null;
   if (!form) notFound();

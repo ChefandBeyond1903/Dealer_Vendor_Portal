@@ -2,12 +2,21 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InvoiceSettingsForm, LogoForm, ProfileForm } from "@/components/AccountForms";
 import { Portal } from "@/components/Portal";
+import { can } from "@/lib/permissions";
 import { getAccount, getCompanyProfile, getInvoiceSettings, landingFor } from "@/lib/dal";
 
 export default async function SettingsPage() {
   const account = await getAccount();
   if (!account) redirect("/login");
   if (account.company.type === "ADMIN") redirect("/admin");
+  if (!can(account, "settings")) {
+    return (
+      <Portal viewer={account} title="Settings" hidePeople>
+        <h1 className="text-xl font-semibold">{account.name}</h1>
+        <p className="text-sm text-zinc-500">{account.email}. Company settings are managed by your admin.</p>
+      </Portal>
+    );
+  }
   const profile = await getCompanyProfile(account);
   const invoice =
     account.company.type === "DEALER" && account.company.status === "APPROVED" ? await getInvoiceSettings(account) : null;

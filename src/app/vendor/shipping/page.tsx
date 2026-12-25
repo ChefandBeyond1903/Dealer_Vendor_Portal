@@ -4,7 +4,7 @@ import { ShippingForm } from "@/components/ShippingForm";
 import { getOwnShipping, requireCompanyType } from "@/lib/dal";
 
 export default async function ShippingPage() {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "shipping");
   const rule = await getOwnShipping(viewer);
 
   // Back into what was typed: dollars for amounts, plain numbers for units.

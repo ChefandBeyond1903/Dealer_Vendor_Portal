@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { can } from "@/lib/permissions";
 import { getAccount, requireCompanyType } from "@/lib/dal";
 import { PDFDocument } from "pdf-lib";
 
@@ -31,6 +32,7 @@ const profileSchema = z.object({
 export async function saveProfile(_: ProfileState, form: FormData): Promise<ProfileState> {
   const account = await getAccount();
   if (!account || account.company.type === "ADMIN") redirect("/login");
+  if (!can(account, "settings")) redirect("/no-access");
   const typed = Object.fromEntries([...form].filter(([k, v]) => !k.startsWith("$") && typeof v === "string")) as Record<string, string>;
   const parsed = profileSchema.safeParse(typed);
   if (!parsed.success) return { error: parsed.error.issues[0].message, values: typed };
@@ -50,7 +52,7 @@ export async function saveProfile(_: ProfileState, form: FormData): Promise<Prof
 }
 
 export async function setAccess(form: FormData): Promise<void> {
-  await requireCompanyType("ADMIN");
+  await requireCompanyType("ADMIN", null);
   const status = z.enum(["APPROVED", "BLOCKED"]).parse(form.get("status"));
   // Admin accounts can't be changed here, so admins can't lock each other out.
   await db.company.updateMany({
@@ -73,7 +75,7 @@ const invoiceSchema = z.object({
 
 /** What a dealer's quotes and invoices say. */
 export async function saveInvoiceSettings(_: ProfileState, form: FormData): Promise<ProfileState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "settings");
   const typed = Object.fromEntries([...form].filter(([k, v]) => !k.startsWith("$") && typeof v === "string")) as Record<string, string>;
   const parsed = invoiceSchema.safeParse(typed);
   if (!parsed.success) return { error: parsed.error.issues[0].message, values: typed };
@@ -90,7 +92,7 @@ const MAX_LOGO_BYTES = 1024 * 1024;
 
 /** Uploads or removes a dealer's logo. */
 export async function saveLogo(_: ProfileState, form: FormData): Promise<ProfileState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "settings");
   const companyId = viewer.company.id;
   if (form.get("remove")) {
     await db.companyLogo.deleteMany({ where: { companyId } });

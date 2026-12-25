@@ -8,7 +8,7 @@ import { EstimateForm, QuantityInput } from "@/components/EstimateForm";
 import { ProductDetails } from "@/components/ProductDetails";
 
 export default async function VendorCatalogPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", ["vendors","products"]);
   const vendor = await getApprovedCatalog(viewer, (await params).id);
   if (!vendor) notFound();
 

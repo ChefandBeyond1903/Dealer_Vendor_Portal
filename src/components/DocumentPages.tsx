@@ -10,6 +10,7 @@ import { DeleteInvoiceButton, EmailModal } from "@/components/InvoiceActions";
 import { STATUS_LABEL } from "@/components/OrderDetails";
 import { Receipt } from "@/components/Receipt";
 import { emailReady } from "@/lib/email";
+import { can } from "@/lib/permissions";
 import { getDocument, getInvoiceOrders, getInvoiceSettings, listCustomers, listEmails, listDocuments, listSellable, requireCompanyType } from "@/lib/dal";
 import { documentName, documentPath, lineNet } from "@/lib/documents";
 import { businessDay, termsLabel } from "@/lib/terms";
@@ -24,7 +25,7 @@ const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" })
 const listPath = (kind: Kind) => (kind === "QUOTE" ? "/dealer/quotes" : "/dealer/invoices");
 
 export async function DocumentList({ kind }: { kind: Kind }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", kind === "QUOTE" ? "quotes" : "invoices");
   const docs = await listDocuments(viewer, kind);
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>
@@ -48,7 +49,7 @@ export async function DocumentList({ kind }: { kind: Kind }) {
 }
 
 export async function NewDocument({ kind }: { kind: Kind }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", kind === "QUOTE" ? "quotes" : "invoices");
   const [customers, choices, settings] = await Promise.all([
     listCustomers(viewer),
     listSellable(viewer),
@@ -75,7 +76,7 @@ export async function NewDocument({ kind }: { kind: Kind }) {
 }
 
 export async function EditDocument({ kind, id, adding }: { kind: Kind; id: string; adding: boolean }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", kind === "QUOTE" ? "quotes" : "invoices");
   const d = await getDocument(viewer, id);
   if (!d || d.kind !== kind) notFound();
   const [customers, choices] = await Promise.all([listCustomers(viewer), listSellable(viewer)]);
@@ -133,7 +134,7 @@ export async function EditDocument({ kind, id, adding }: { kind: Kind; id: strin
 }
 
 export async function DocumentReceipt({ kind, id }: { kind: Kind; id: string }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", kind === "QUOTE" ? "quotes" : "invoices");
   const d = await getDocument(viewer, id);
   if (!d || d.kind !== kind) notFound();
   const s = await getInvoiceSettings(viewer);
@@ -161,7 +162,7 @@ export async function DocumentReceipt({ kind, id }: { kind: Kind; id: string }) 
 }
 
 export async function ViewDocument({ kind, id, emailing }: { kind: Kind; id: string; emailing?: boolean }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", kind === "QUOTE" ? "quotes" : "invoices");
   const d = await getDocument(viewer, id);
   if (!d || d.kind !== kind) notFound();
   const paid = d.amountPaidCents >= d.totalCents;
@@ -169,7 +170,7 @@ export async function ViewDocument({ kind, id, emailing }: { kind: Kind; id: str
   const [emails, seller, linked] = await Promise.all([
     listEmails(viewer, d.id),
     getInvoiceSettings(viewer),
-    kind === "INVOICE" ? getInvoiceOrders(viewer, d.id, d.lines.map((l) => l.modelNumber)) : null,
+    kind === "INVOICE" && can(viewer, "purchase_orders") ? getInvoiceOrders(viewer, d.id, d.lines.map((l) => l.modelNumber)) : null,
   ]);
   // Each line goes under the first approved vendor that sells that model.
   const vendors = new Map<string, { name: string; models: string[] }>();
@@ -252,14 +253,14 @@ export async function ViewDocument({ kind, id, emailing }: { kind: Kind; id: str
             <Link href={`${path}?email=1`} scroll={false} className="btn-secondary">
               Email
             </Link>
-            <DeleteInvoiceButton
+            {can(viewer, "invoice_delete") && <DeleteInvoiceButton
               id={d.id}
               ask={
                 kind === "QUOTE"
                   ? `Delete ${documentName(d)}? This can't be undone.`
                   : `Delete ${documentName(d)}? This can't be undone. Items taken from your inventory go back, and its payments are removed.`
               }
-            />
+            />}
             {/* A plain link: the browser downloads the file. */}
             <a href={`/api/documents/${d.id}/pdf`} download className="btn-secondary">
               Download PDF
@@ -270,7 +271,7 @@ export async function ViewDocument({ kind, id, emailing }: { kind: Kind; id: str
                   Converted to Invoice {d.invoice.number}
                 </Link>
               ) : (
-                <ConvertButton quoteId={d.id} />
+                can(viewer, "invoices") && <ConvertButton quoteId={d.id} />
               ))}
           </>
         }
@@ -292,7 +293,9 @@ export async function ViewDocument({ kind, id, emailing }: { kind: Kind; id: str
               ) : (
                 <>
                   <p className="font-semibold text-amber-700">Balance due {formatMoney(d.totalCents - d.amountPaidCents)}</p>
-                  <PaymentForm documentId={d.id} paidCents={d.amountPaidCents} balanceCents={d.totalCents - d.amountPaidCents} />
+                  {can(viewer, "payments") && (
+                    <PaymentForm documentId={d.id} paidCents={d.amountPaidCents} balanceCents={d.totalCents - d.amountPaidCents} />
+                  )}
                 </>
               )}
             </div>

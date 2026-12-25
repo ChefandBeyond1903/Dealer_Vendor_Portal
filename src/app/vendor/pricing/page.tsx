@@ -7,7 +7,7 @@ import { effectiveDiscount, formatPercent } from "@/lib/pricing";
 const card = "rounded-lg border border-zinc-200 bg-white p-4";
 
 export default async function PricingPage() {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "pricing");
   const [groups, dealers] = await Promise.all([listBuyingGroups(viewer), listDealerPricing(viewer)]);
   const choices = groups.map((g) => ({ id: g.id, name: g.name, discountBps: g.discountBps }));
 

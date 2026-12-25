@@ -7,6 +7,7 @@ import { Portal } from "@/components/Portal";
 import { PaymentForm } from "@/components/SalesForms";
 import { getVendorInvoice, listEmails, requireCompanyType } from "@/lib/dal";
 import { emailReady } from "@/lib/email";
+import { can } from "@/lib/permissions";
 import { formatMoney } from "@/lib/money";
 import { termsLabel } from "@/lib/terms";
 
@@ -19,7 +20,7 @@ export default async function VendorInvoicePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ email?: string }>;
 }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const order = await getVendorInvoice(viewer, (await params).id);
   const sale = order?.salesOrder;
   if (!order || !sale?.invoiceNumber) notFound();
@@ -78,11 +79,11 @@ export default async function VendorInvoicePage({
             <Link href={`${path}?email=1`} scroll={false} className="btn-secondary">
               Email
             </Link>
-            <DeleteInvoiceButton
+            {can(viewer, "invoice_delete") && <DeleteInvoiceButton
               id={order.id}
               vendor
               ask={`Delete invoice ${sale.invoiceNumber}? This can't be undone. The order is cancelled and its stock goes back to the warehouse.`}
-            />
+            />}
             <a href={`/api/orders/${order.id}/invoice`} download className="btn-secondary">
               Download PDF
             </a>
@@ -105,7 +106,9 @@ export default async function VendorInvoicePage({
             ) : (
               <>
                 <p className="font-semibold text-amber-700">Balance due {formatMoney(order.subtotalCents + freight - sale.amountPaidCents)}</p>
-                <PaymentForm vendor documentId={order.id} paidCents={sale.amountPaidCents} balanceCents={order.subtotalCents + freight - sale.amountPaidCents} />
+                {can(viewer, "payments") && (
+                  <PaymentForm vendor documentId={order.id} paidCents={sale.amountPaidCents} balanceCents={order.subtotalCents + freight - sale.amountPaidCents} />
+                )}
               </>
             )}
           </div>

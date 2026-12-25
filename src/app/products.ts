@@ -14,7 +14,7 @@ export type ProductState = { error?: string; values?: Record<string, string> };
 
 /** Creates a product, or updates it when the form carries an id. */
 export async function saveProduct(_: ProductState, form: FormData): Promise<ProductState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "products");
   const vendorId = viewer.company.id;
   const id = String(form.get("id") ?? "");
   const typed = Object.fromEntries([...form].filter(([, v]) => typeof v === "string")) as Record<string, string>;
@@ -64,7 +64,7 @@ export async function saveProduct(_: ProductState, form: FormData): Promise<Prod
 }
 
 export async function deleteProduct(_: ProductState, form: FormData): Promise<ProductState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "products");
   const id = String(form.get("productId") ?? "");
   const error = await db.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
@@ -106,7 +106,7 @@ export type ImportState = { errors?: string[]; done?: string };
 
 /** All or nothing: any bad row means nothing is saved. */
 export async function importProducts(_: ImportState, form: FormData): Promise<ImportState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "products");
   const vendorId = viewer.company.id;
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) return { errors: ["Choose a CSV file."] };

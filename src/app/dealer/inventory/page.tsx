@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/money";
 const button = "rounded-md border border-zinc-300 px-3 py-1 text-sm";
 
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "inventory");
   const { q: raw } = await searchParams;
   const q = typeof raw === "string" ? raw.trim().slice(0, 100) : "";
   const { items, total } = await searchInventory(viewer, q);

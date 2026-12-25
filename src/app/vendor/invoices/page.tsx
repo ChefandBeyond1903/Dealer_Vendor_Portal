@@ -4,7 +4,7 @@ import { listVendorInvoices, requireCompanyType } from "@/lib/dal";
 import { businessDay } from "@/lib/terms";
 
 export default async function VendorInvoicesPage() {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const rows = (await listVendorInvoices(viewer)).map((s) => ({
     id: s.purchaseOrderId,
     number: s.number,

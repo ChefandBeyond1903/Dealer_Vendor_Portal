@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { logout } from "@/app/actions";
+import { can, PAGE_NEEDS } from "@/lib/permissions";
 
 /* The POS's menu: workflow groups on top, the active group's pages underneath, a drawer on phones. */
 
@@ -81,7 +82,11 @@ export function Nav({
   approved,
   company,
   person,
+  role,
+  permissions,
 }: {
+  role: string;
+  permissions: string[];
   kind: keyof typeof MENUS;
   approved: boolean;
   company: string;
@@ -118,7 +123,20 @@ export function Nav({
   }, []);
 
   // Pages for approved companies only are left out until then.
-  const groups = approved ? MENUS[kind] : MENUS[kind].filter((g) => g.label === "Settings");
+  const allowed = (approved ? MENUS[kind] : MENUS[kind].filter((g) => g.label === "Settings"))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => !PAGE_NEEDS[i.href] || can({ role, permissions }, ...PAGE_NEEDS[i.href])),
+    }))
+    .filter((g) => g.items.length);
+  // Admins also manage their company's users.
+  const users = { href: "/users", label: "Users" };
+  const groups =
+    role !== "ADMIN" || !approved
+      ? allowed
+      : allowed.some((g) => g.label === "Settings")
+        ? allowed.map((g) => (g.label === "Settings" ? { ...g, items: [users, ...g.items] } : g))
+        : [...allowed, { label: "Users", items: [users] }];
   // "/dealer" and "/vendor" are pages of their own, not parents of every page below them.
   const isActive = (href: string) =>
     href === "/dealer"

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { homeFor } from "@/lib/dal";
+import { firstPage } from "@/lib/permissions";
 // New companies wait for an admin; nothing but the waiting page is open to them.
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { createSession, destroySession } from "@/lib/session";
@@ -86,8 +86,10 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     return wrong;
   }
   failures.delete(parsed.data.email);
+  if (!user.active) return { error: "This sign-in has been turned off. Ask your company's admin.", values: keep(form) };
   await createSession(user.id);
-  redirect(user.company.status === "APPROVED" ? homeFor(user.company.type) : "/pending");
+  const who = { role: user.role, permissions: user.permissions.split(",") };
+  redirect(user.company.status === "APPROVED" ? firstPage(user.company.type, who) : "/pending");
 }
 
 export async function logout(): Promise<void> {

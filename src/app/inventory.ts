@@ -29,7 +29,7 @@ const itemSchema = z.object({
 
 /** Creates an item, or updates it when the form carries an id. */
 export async function saveItem(_: ItemState, form: FormData): Promise<ItemState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "inventory");
   const dealerId = viewer.company.id;
   const typed = Object.fromEntries([...form].filter(([, v]) => typeof v === "string")) as Record<string, string>;
   const fail = (error: string) => ({ error, values: typed });
@@ -55,7 +55,7 @@ export async function saveItem(_: ItemState, form: FormData): Promise<ItemState>
 }
 
 export async function deleteItem(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "inventory");
   await db.dealerItem.deleteMany({ where: { id: String(form.get("itemId") ?? ""), dealerId: viewer.company.id } });
   revalidatePath("/dealer/inventory");
 }
@@ -65,7 +65,7 @@ export async function deleteItem(form: FormData): Promise<void> {
  * for. Blank goes back to the list price.
  */
 export async function saveSellingPrice(_: ItemState, form: FormData): Promise<ItemState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "prices");
   const dealerId = viewer.company.id;
   const typed = { priceCents: String(form.get("priceCents") ?? "") };
   const price = optionalMoney("Selling price").safeParse(typed.priceCents);

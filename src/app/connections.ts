@@ -12,7 +12,7 @@ import { requireCompanyType } from "@/lib/dal";
 
 /** Dealer asks a vendor for access. Asking again after a "no" reopens it. */
 export async function requestAccess(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "vendors");
   const vendorId = String(form.get("vendorId") ?? "");
   const vendor = await db.company.findFirst({ where: { id: vendorId, type: "VENDOR", status: "APPROVED" }, select: { id: true } });
   if (!vendor) return;
@@ -28,7 +28,7 @@ export async function requestAccess(form: FormData): Promise<void> {
 
 /** Vendor approves, declines, or removes (declines) a dealer. */
 export async function decideAccess(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "dealers");
   const status = z.enum(["APPROVED", "DECLINED"]).parse(form.get("status"));
   // Filtering on vendorId means a vendor can only decide its own requests.
   await db.connection.updateMany({

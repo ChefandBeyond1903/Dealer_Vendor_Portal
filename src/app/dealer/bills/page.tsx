@@ -8,7 +8,7 @@ import { businessDay } from "@/lib/terms";
 type Params = { open?: string; expense?: string; recurring?: string };
 
 export default async function BillsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   const { open, expense, recurring: recurringId } = await searchParams;
   // Recurring bills post themselves when the page is opened, as in the POS.
   await postDueRecurring(viewer.company.id);

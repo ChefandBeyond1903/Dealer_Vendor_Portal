@@ -1,3 +1,4 @@
+import { can } from "@/lib/permissions";
 import { PDFDocument } from "pdf-lib";
 import { getDocument, getInvoiceSettings, getOwnLogo, getVendorInvoice, getViewer } from "@/lib/dal";
 import { documentPdf } from "@/lib/documentPdf";
@@ -7,6 +8,7 @@ import { vendorInvoicePdf } from "@/lib/vendorInvoicePdf";
 export async function GET(request: Request) {
   const viewer = await getViewer();
   if (!viewer || viewer.company.status !== "APPROVED") return Response.json({ error: "Not signed in" }, { status: 401 });
+  if (!can(viewer, "invoices")) return Response.json({ error: "Not found" }, { status: 404 });
   const ids = [...new Set((new URL(request.url).searchParams.get("ids") ?? "").split(",").filter(Boolean))].slice(0, 100);
   const all = await PDFDocument.create();
   for (const id of ids) {

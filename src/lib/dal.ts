@@ -4,6 +4,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { CompanyStatus, CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
+import { can, firstPage, type Permission } from "@/lib/permissions";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
 
@@ -19,6 +20,8 @@ export type Viewer = {
   id: string;
   name: string;
   email: string;
+  role: string;
+  permissions: string[];
   company: { id: string; name: string; type: CompanyType; status: CompanyStatus };
 };
 
@@ -27,7 +30,7 @@ const HOMES = { VENDOR: "/vendor", DEALER: "/dealer", ADMIN: "/admin" } as const
 export const homeFor = (type: CompanyType) => HOMES[type];
 
 /** Where a signed-in account belongs, approved or not. */
-export const landingFor = (v: Viewer) => (v.company.status === "APPROVED" ? homeFor(v.company.type) : "/pending");
+export const landingFor = (v: Viewer) => (v.company.status === "APPROVED" ? firstPage(v.company.type, v) : "/pending");
 
 /**
  * Whoever is signed in, whether or not their company is approved. Only for the
@@ -36,15 +39,18 @@ export const landingFor = (v: Viewer) => (v.company.status === "APPROVED" ? home
 export const getAccount = cache(async (): Promise<Viewer | null> => {
   const id = await sessionUserId();
   if (!id) return null;
-  return db.user.findUnique({
-    where: { id },
+  const user = await db.user.findUnique({
+    where: { id, active: true },
     select: {
       id: true,
       name: true,
       email: true,
+      role: true,
+      permissions: true,
       company: { select: { id: true, name: true, type: true, status: true } },
     },
   });
+  return user && { ...user, permissions: user.permissions.split(",").filter(Boolean) };
 });
 
 /** The signed-in user of an APPROVED company, or null. Checked on every request. */
@@ -53,12 +59,32 @@ export async function getViewer(): Promise<Viewer | null> {
   return account?.company.status === "APPROVED" ? account : null;
 }
 
-/** For pages: signed in AND the right kind of company, or redirected away. */
-export async function requireCompanyType(type: CompanyType): Promise<Viewer> {
+/**
+ * For pages and actions: signed in, the right kind of company, and allowed to
+ * do this (any one of `need`; null is open to everyone in the company).
+ */
+export async function requireCompanyType(type: CompanyType, need: Permission | Permission[] | null): Promise<Viewer> {
   const viewer = await getViewer();
   if (!viewer) redirect((await getAccount()) ? "/pending" : "/login");
-  if (viewer.company.type !== type) redirect(homeFor(viewer.company.type));
+  if (viewer.company.type !== type) redirect(landingFor(viewer));
+  if (need && !can(viewer, ...[need].flat())) redirect("/no-access");
   return viewer;
+}
+
+/** For the Users page: the company's admins only. */
+export async function requireAdmin(): Promise<Viewer> {
+  const viewer = await getViewer();
+  if (!viewer) redirect((await getAccount()) ? "/pending" : "/login");
+  if (viewer.role !== "ADMIN") redirect("/no-access");
+  return viewer;
+}
+
+export function listUsers(viewer: Viewer) {
+  return db.user.findMany({
+    where: { companyId: viewer.company.id },
+    select: { id: true, name: true, email: true, role: true, permissions: true, active: true },
+    orderBy: { createdAt: "asc" },
+  });
 }
 
 /** Vendor side: every dealer that has asked this vendor for access. */

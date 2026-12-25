@@ -45,7 +45,7 @@ async function attempt(work: () => Promise<unknown>): Promise<BookState> {
 
 /** "Save changes", "Mark paid" or "Reopen" on one bill. */
 export async function saveBill(_: BookState, form: FormData): Promise<BookState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   const dealerId = viewer.company.id;
   const id = read(form, "billId");
   const intent = read(form, "intent");
@@ -138,7 +138,7 @@ export async function saveBill(_: BookState, form: FormData): Promise<BookState>
 }
 
 export async function deleteBill(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   await db.bill.deleteMany({ where: { id: read(form, "billId"), dealerId: viewer.company.id } });
   revalidatePath("/dealer", "layout");
   redirect("/dealer/bills");
@@ -166,7 +166,7 @@ function expenseFields(form: FormData, dateName: string) {
 
 /** Adds an operating expense, or changes one when the form carries an id. */
 export async function saveExpense(_: BookState, form: FormData): Promise<BookState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   const dealerId = viewer.company.id;
   const id = read(form, "id");
   const intent = read(form, "intent");
@@ -184,7 +184,7 @@ export async function saveExpense(_: BookState, form: FormData): Promise<BookSta
 }
 
 export async function saveRecurring(_: BookState, form: FormData): Promise<BookState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   const dealerId = viewer.company.id;
   const id = read(form, "id");
   const result = await attempt(async () => {
@@ -201,7 +201,7 @@ export async function saveRecurring(_: BookState, form: FormData): Promise<BookS
 }
 
 export async function saveRebate(_: BookState, form: FormData): Promise<BookState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   return attempt(async () => {
     const vendor = read(form, "vendor", 120);
     if (!vendor) throw new Refused("Choose or type who paid the rebate.");
@@ -218,7 +218,7 @@ export async function saveRebate(_: BookState, form: FormData): Promise<BookStat
 
 /** Removes one of the dealer's own expenses, recurring bills or rebates. */
 export async function removeEntry(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "bills");
   const where = { id: read(form, "id"), dealerId: viewer.company.id };
   const kind = read(form, "kind");
   if (kind === "expense") await db.expense.deleteMany({ where: { ...where, billId: null } });

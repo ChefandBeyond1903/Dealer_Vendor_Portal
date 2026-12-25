@@ -11,7 +11,7 @@ const GROUPS = [
 ] as const;
 
 export default async function AdminPage() {
-  const viewer = await requireCompanyType("ADMIN");
+  const viewer = await requireCompanyType("ADMIN", null);
   const accounts = await listAccounts(viewer);
   return (
     <Portal viewer={viewer} title="Admin" hidePeople>

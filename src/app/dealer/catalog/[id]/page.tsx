@@ -1,3 +1,4 @@
+import { can } from "@/lib/permissions";
 import { notFound } from "next/navigation";
 import { DealerStock } from "@/components/DealerStock";
 import { SellingPriceForm } from "@/components/ItemForms";
@@ -7,7 +8,7 @@ import { getCatalogProduct, requireCompanyType } from "@/lib/dal";
 
 /** A vendor's product: everything to read, and only the selling price to change. */
 export default async function CatalogProductPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "products");
   const product = await getCatalogProduct(viewer, (await params).id);
   if (!product) notFound();
 
@@ -23,7 +24,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
         <DealerStock stock={product.stock} />
       </section>
       <section className="card p-4">
-        <SellingPriceForm productId={product.id} initial={product.sellingCents == null ? "" : (product.sellingCents / 100).toFixed(2)} />
+        {can(viewer, "prices") && <SellingPriceForm productId={product.id} initial={product.sellingCents == null ? "" : (product.sellingCents / 100).toFixed(2)} />}
       </section>
     </Portal>
   );

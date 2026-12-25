@@ -5,7 +5,7 @@ import { getVendorInvoice, requireCompanyType } from "@/lib/dal";
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const order = await getVendorInvoice(viewer, (await params).id);
   const sale = order?.salesOrder;
   if (!order || !sale?.invoiceNumber) notFound();

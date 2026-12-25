@@ -4,7 +4,7 @@ import { listSalesOrders, requireCompanyType } from "@/lib/dal";
 import { orderRow } from "@/lib/orderRows";
 
 export default async function SalesOrdersPage() {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "sales_orders");
   const orders = await listSalesOrders(viewer);
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>

@@ -7,7 +7,7 @@ import { Portal } from "@/components/Portal";
 import { getSalesOrder, requireCompanyType } from "@/lib/dal";
 
 export default async function SalesOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "sales_orders");
   const order = await getSalesOrder(viewer, (await params).id);
   if (!order) notFound();
   const po = order.purchaseOrder;

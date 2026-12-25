@@ -4,7 +4,7 @@ import { ProductForm } from "@/components/ProductForm";
 import { getOwnProduct, requireCompanyType } from "@/lib/dal";
 
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "products");
   const p = await getOwnProduct(viewer, (await params).id);
   if (!p) notFound();
 

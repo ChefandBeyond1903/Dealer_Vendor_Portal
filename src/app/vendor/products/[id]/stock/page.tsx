@@ -8,7 +8,7 @@ import { getOwnProduct, listProductStock, listStockHistory, requireCompanyType }
 const card = "rounded-lg border border-zinc-200 bg-white p-4";
 
 export default async function ProductStockPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "stock");
   const product = await getOwnProduct(viewer, (await params).id);
   if (!product) notFound();
   const [warehouses, { changes, more }] = await Promise.all([

@@ -1020,6 +1020,51 @@ try {
     check([await paid(), (await db.bill.findUnique({ where: { purchaseOrderId: id } }))?.status], [total, billBefore], "the vendor's payment record leaves the dealer's bill alone");
   }
 
+  // ---- Users, roles and what each may do ----
+  {
+    const staffEmail = `staff${stamp}@example.com`;
+    const addForm = formsIn(await (await get("/users", north.cookie)).text()).find((x) => x.includes('name="email"'));
+    await post("/users", north.cookie, addForm, { name: "Sal Seller", email: staffEmail, password: "Sales-pass-12345", role: "SALES" });
+    const staff = await db.user.findUnique({ where: { email: staffEmail } });
+    check([staff.companyId, staff.role, staff.permissions], [north.id, "SALES", "quotes,invoices,customers"], "an admin adds a sales person with the usual permissions");
+
+    const signIn = async () => {
+      const res = await submit("/login", { email: staffEmail, password: "Sales-pass-12345" });
+      return { cookie: res.cookie ?? "", to: res.location };
+    };
+    const sales = await signIn();
+    check(sales.to, "/dealer/quotes", "they start on the first page they can use");
+    const where = async (path, cookie = sales.cookie) => {
+      const res = await get(path, cookie);
+      return res.status === 200 ? 200 : res.headers.get("location");
+    };
+    check(await Promise.all(["/dealer/invoices", "/dealer/bills", "/dealer/inventory", "/dealer/orders", "/users", "/dealer"].map((p) => where(p))), [200, "/no-access", "/no-access", "/no-access", "/no-access", "/no-access"], "pages not ticked are closed");
+    const menu = await text("/dealer/invoices", sales);
+    check([menu.includes('href="/dealer/quotes"'), menu.includes('href="/dealer/bills"'), menu.includes('href="/users"')], [true, false, false], "the menu shows only what they can use");
+
+    // Actions are refused on the server, not just hidden.
+    const expenses = await db.expense.count({ where: { dealerId: north.id } });
+    const expenseForm = formsIn(await (await get("/dealer/bills", north.cookie)).text()).find((x) => x.includes('name="expenseDate"'));
+    await post("/dealer/invoices", sales.cookie, expenseForm, { category: "Rent", amount: "5", expenseDate: today(0), status: "PAID", paymentMethod: "Check" });
+    check(await db.expense.count({ where: { dealerId: north.id } }), expenses, "they can't post a bill action");
+    await post("/users", sales.cookie, addForm, { name: "Sneaky", email: `x${staffEmail}`, password: "Sales-pass-12345", role: "ADMIN" });
+    check(await db.user.count({ where: { email: `x${staffEmail}` } }), 0, "only an admin can add users");
+
+    const usersPage = async (who) => formsIn(await (await get("/users", who.cookie)).text()).find((x) => x.includes(`value="${staff.id}"`) && x.includes('name="role"'));
+    const card = await usersPage(north);
+    await post("/users", south.cookie, card, { role: "ADMIN", active: "on" });
+    check((await db.user.findUnique({ where: { id: staff.id } })).role, "SALES", "another company's admin can't change them");
+    await post("/users", north.cookie, card, { role: "SALES", active: "on", can_bills: "on" });
+    check((await db.user.findUnique({ where: { id: staff.id } })).permissions, "bills", "the admin chooses the permissions");
+    check([await where("/dealer/bills"), await where("/dealer/invoices")], [200, "/no-access"], "and they apply at once");
+    check((await get("/api/invoices/print?ids=x", sales.cookie)).status, 404, "downloads follow them too");
+
+    const off = card.replace(/<input type="checkbox"[^>]*name="active"[^>]*>/, "");
+    await post("/users", north.cookie, off, { role: "SALES" });
+    check([await where("/dealer/bills"), (await signIn()).to], ["/login", null], "a turned-off user is signed out and can't sign in");
+    await db.user.delete({ where: { id: staff.id } });
+  }
+
   console.log(`\n${checks} checks passed`);
 } finally {
   server.kill();

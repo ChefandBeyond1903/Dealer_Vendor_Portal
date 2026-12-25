@@ -5,7 +5,7 @@ import { listCustomers, requireCompanyType } from "@/lib/dal";
 const card = "rounded-lg border border-zinc-200 bg-white p-4";
 
 export default async function CustomersPage() {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "customers");
   const customers = await listCustomers(viewer);
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>

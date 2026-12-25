@@ -11,7 +11,7 @@ export default async function Page({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ add?: string }>;
 }) {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const order = await getVendorInvoice(viewer, (await params).id);
   if (!order?.salesOrder?.invoiceNumber) notFound();
   return (

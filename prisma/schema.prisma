@@ -585,6 +585,11 @@ model User {
   email        String    @unique
   name         String
   passwordHash String
+  // ADMIN, MANAGER or SALES. Whoever signs a company up is its admin.
+  role         String    @default("ADMIN")
+  // Comma-separated; not used for admins, who can do everything.
+  permissions  String    @default("")
+  active       Boolean   @default(true)
   // Exactly one company per user.
   companyId    String
   company      Company   @relation(fields: [companyId], references: [id])

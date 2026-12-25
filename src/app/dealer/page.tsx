@@ -4,7 +4,7 @@ import { requestAccess } from "@/app/connections";
 import { listVendorsFor, requireCompanyType } from "@/lib/dal";
 
 export default async function DealerPage() {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "vendors");
   const vendors = await listVendorsFor(viewer);
 
   return (

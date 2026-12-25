@@ -20,7 +20,7 @@ export default async function OrderPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ done?: string }>;
 }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   const order = await getPurchaseOrder(viewer, (await params).id);
   if (!order) notFound();
   const done = DONE[(await searchParams).done ?? ""];

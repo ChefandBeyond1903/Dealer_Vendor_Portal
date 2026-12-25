@@ -3,7 +3,7 @@ import { Portal } from "@/components/Portal";
 import { requireCompanyType } from "@/lib/dal";
 
 export default async function NewItemPage() {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "inventory");
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>
       <section className="rounded-lg border border-zinc-200 bg-white p-4">

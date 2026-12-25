@@ -4,7 +4,7 @@ import { Portal } from "@/components/Portal";
 import { requireCompanyType } from "@/lib/dal";
 
 export default async function ImportProductsPage() {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "products");
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
       <section className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4">

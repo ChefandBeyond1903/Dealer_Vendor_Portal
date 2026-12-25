@@ -6,6 +6,7 @@ import { Prisma, type DocumentKind } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
+import { can } from "@/lib/permissions";
 import { putBack } from "@/lib/inventoryBack";
 import { money } from "@/lib/productInput";
 import { documentPath, documentTotals, PAYMENT_METHODS } from "@/lib/documents";
@@ -28,7 +29,7 @@ const customerSchema = z.object({
 
 /** Creates a customer, or updates one when the form carries an id. */
 export async function saveCustomer(_: SalesState, form: FormData): Promise<SalesState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "customers");
   const dealerId = viewer.company.id;
   const parsed = customerSchema.safeParse(typed(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message, values: typed(form) };
@@ -112,11 +113,12 @@ const newCustomer = (form: FormData) =>
   });
 
 export async function createDocument(_: SalesState, form: FormData): Promise<SalesState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", ["quotes","invoices"]);
   const dealerId = viewer.company.id;
   const parsed = documentSchema.safeParse(typed(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
+  if (!can(viewer, d.kind === "QUOTE" ? "quotes" : "invoices")) redirect("/no-access");
 
   const wanted: { ref: string; quantity: number; unitPriceCents: number; discountCents: number }[] = [];
   for (let i = 0; i < 200 && form.has(`line_${i}_ref`); i++) {
@@ -232,7 +234,7 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
 
 /** One click: the quote's lines and prices become an invoice, and stock is taken. */
 export async function convertQuote(_: SalesState, form: FormData): Promise<SalesState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "invoices");
   const dealerId = viewer.company.id;
   const id = String(form.get("quoteId") ?? "");
 
@@ -296,7 +298,7 @@ export async function convertQuote(_: SalesState, form: FormData): Promise<Sales
 /** Records money received against an invoice, never more than is owed. */
 /** A vendor's record of money received on one of its own invoices. */
 export async function recordVendorPayment(_: SalesState, form: FormData): Promise<SalesState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "payments");
   const vendorId = viewer.company.id;
   const orderId = String(form.get("documentId") ?? "");
   const method = String(form.get("method") ?? "");
@@ -329,7 +331,7 @@ export async function recordVendorPayment(_: SalesState, form: FormData): Promis
 }
 
 export async function recordPayment(_: SalesState, form: FormData): Promise<SalesState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "payments");
   const dealerId = viewer.company.id;
   const id = String(form.get("documentId") ?? "");
   const method = String(form.get("method") ?? "");

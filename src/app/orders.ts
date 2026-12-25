@@ -10,6 +10,7 @@ import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { syncBillExpenses } from "@/lib/billBooks";
 import { nextInvoiceNumber } from "@/lib/invoiceNumber";
 import { businessDay, DEFAULT_TERMS_DAYS } from "@/lib/terms";
+import { can } from "@/lib/permissions";
 import { optionalMoney } from "@/lib/productInput";
 import { estimateShipping } from "@/lib/shipping";
 
@@ -42,7 +43,7 @@ const orderSchema = z.object({
  * vendor's sales order — all in one transaction, or none of it.
  */
 export async function placeOrder(_: OrderState, form: FormData): Promise<OrderState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   const dealerId = viewer.company.id;
   const parsed = orderSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -179,7 +180,7 @@ export async function placeOrder(_: OrderState, form: FormData): Promise<OrderSt
 }
 
 export async function deleteDraft(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   await db.purchaseOrder.deleteMany({
     where: { id: String(form.get("orderId") ?? ""), dealerId: viewer.company.id, status: "DRAFT" },
   });
@@ -197,7 +198,7 @@ export async function changeOrder(_: OrderState, form: FormData): Promise<OrderS
   const id = String(form.get("orderId") ?? "");
   const isVendor = viewer.company.type === "VENDOR";
   const mine = isVendor ? { id, vendorId: viewer.company.id } : { id, dealerId: viewer.company.id };
-  if (form.get("intent") !== "cancel") return { error: "Not allowed." };
+  if (form.get("intent") !== "cancel" || !can(viewer, isVendor ? "sales_orders" : "purchase_orders")) return { error: "Not allowed." };
 
   const done = await db.$transaction(async (tx) => {
     const { count } = await tx.purchaseOrder.updateMany({
@@ -257,7 +258,7 @@ const shipSchema = z.object({
  * neither. Only a SENT order can move, so there is one bill per order.
  */
 export async function shipOrder(_: OrderState, form: FormData): Promise<OrderState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "sales_orders");
   const vendorId = viewer.company.id;
   const parsed = shipSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -329,7 +330,7 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
 
 /** Changes the number on a shipped order's invoice. */
 export async function setInvoiceNumber(_: OrderState, form: FormData): Promise<OrderState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const vendorId = viewer.company.id;
   const id = String(form.get("orderId") ?? "");
   const invoiceNumber = String(form.get("invoiceNumber") ?? "").trim();
@@ -363,7 +364,7 @@ export async function setInvoiceNumber(_: OrderState, form: FormData): Promise<O
 
 /** Adds a shipped order's items to the dealer's own inventory, once. */
 export async function receiveOrder(_: OrderState, form: FormData): Promise<OrderState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   const dealerId = viewer.company.id;
   const id = String(form.get("orderId") ?? "");
 

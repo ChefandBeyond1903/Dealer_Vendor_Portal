@@ -19,7 +19,7 @@ const units = (text: string) => (/^\d{1,6}$/.test(text) ? Number(text) : null);
 
 /** Replaces the vendor's shipping settings with what's on the form. */
 export async function saveShipping(_: ShippingState, form: FormData): Promise<ShippingState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "shipping");
   const vendorId = viewer.company.id;
   const values = Object.fromEntries([...form].filter(([k, v]) => !k.startsWith("$") && typeof v === "string")) as Record<string, string>;
   const fail = (error: string) => ({ error, values });
@@ -64,7 +64,7 @@ export type EstimateState = { error?: string; estimate?: Estimate };
  * browser; products, net cost and rates are read here, for approved dealers.
  */
 export async function estimateOrder(_: EstimateState, form: FormData): Promise<EstimateState> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", ["purchase_orders","vendors","products"]);
   const vendor = await getApprovedCatalog(viewer, String(form.get("vendorId") ?? ""));
   if (!vendor) return { error: "You no longer have access to this vendor." };
 

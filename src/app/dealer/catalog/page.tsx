@@ -8,7 +8,7 @@ const MINE = "My product";
 const one = (v?: string | string[]) => (typeof v === "string" ? v.trim().slice(0, 100) : "");
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "products");
   const params = await searchParams;
   const { products, vendors, mine } = await listDealerProducts(viewer);
   // A link can arrive already filtered; an id that isn't approved matches nothing.

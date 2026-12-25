@@ -5,7 +5,7 @@ import { listApprovedVendors, listPurchaseOrders, requireCompanyType } from "@/l
 import { orderRow } from "@/lib/orderRows";
 
 export default async function OrdersPage() {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "purchase_orders");
   const [vendors, orders] = await Promise.all([listApprovedVendors(viewer), listPurchaseOrders(viewer)]);
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>

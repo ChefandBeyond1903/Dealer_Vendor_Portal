@@ -27,7 +27,7 @@ const groupSchema = z.object({
 
 /** Creates a buying group, or updates it when the form carries an id. */
 export async function saveGroup(_: PricingState, form: FormData): Promise<PricingState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "pricing");
   const parsed = groupSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { name, discount } = parsed.data;
@@ -48,14 +48,14 @@ export async function saveGroup(_: PricingState, form: FormData): Promise<Pricin
 
 /** Dealers in the group stay approved and fall back to their own discount or none. */
 export async function deleteGroup(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "pricing");
   await db.buyingGroup.deleteMany({ where: { id: String(form.get("groupId") ?? ""), vendorId: viewer.company.id } });
   revalidatePath("/vendor/pricing");
 }
 
 /** Sets an approved dealer's group, own discount and payment terms. */
 export async function saveDealerPricing(_: PricingState, form: FormData): Promise<PricingState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "pricing");
   const vendorId = viewer.company.id;
   const own = String(form.get("discount") ?? "").trim();
   const parsed = own === "" ? null : percent.safeParse(own);

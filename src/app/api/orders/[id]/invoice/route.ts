@@ -1,10 +1,12 @@
+import { can } from "@/lib/permissions";
 import { getVendorInvoice, getViewer } from "@/lib/dal";
 import { vendorInvoicePdf } from "@/lib/vendorInvoicePdf";
 
 /** The vendor's invoice for a shipped order, for that vendor or that dealer. */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewer();
-  const order = viewer && (await getVendorInvoice(viewer, (await params).id));
+  const allowed = viewer && (viewer.company.type === "VENDOR" ? can(viewer, "invoices") : can(viewer, "bills", "purchase_orders"));
+  const order = allowed ? await getVendorInvoice(viewer, (await params).id) : null;
   if (!order?.salesOrder?.invoiceNumber) return Response.json({ error: "Not found" }, { status: 404 });
   const { invoiceNumber } = order.salesOrder;
   const pdf = await vendorInvoicePdf(order);

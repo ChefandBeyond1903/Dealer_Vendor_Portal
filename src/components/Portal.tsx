@@ -21,6 +21,8 @@ export async function Portal({
         approved={viewer.company.status === "APPROVED"}
         company={viewer.company.name}
         person={viewer.name}
+        role={viewer.role}
+        permissions={viewer.permissions}
       />
       <main className="w-full flex-1 space-y-4 p-4">
         <p className="sr-only">{title}</p>

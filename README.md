@@ -162,3 +162,9 @@ Set `BREVO_API_KEY` and `EMAIL_FROM` (a sender verified in that Brevo account) i
 
 Dealers and vendors share the POS's list: Create invoice, search, Open / Paid / All, Overdue, date range, checkboxes with Print selected (one PDF), and #, Date, Customer, Status, Due, Total. Vendors record payments on their own invoices; this is separate from whether the dealer marked the bill paid. A vendor's Create invoice opens Sales Orders, since shipping an order makes the invoice.
 
+## Users and permissions
+
+- Whoever signs a company up is its **Admin**. Admins add Admins, Managers and Sales people under **Settings > Users**.
+- Admins can do everything. For managers and sales people the admin ticks what each may do; a role only sets the starting ticks.
+- Checked on the server for every page, action and download. Turning a user off signs them out. Admins can't change their own access.
+

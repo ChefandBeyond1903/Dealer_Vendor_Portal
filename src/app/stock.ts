@@ -20,7 +20,7 @@ const warehouseSchema = z.object({
 
 /** Creates a warehouse, or renames it when the form carries an id. */
 export async function saveWarehouse(_: StockState, form: FormData): Promise<StockState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "stock");
   const parsed = warehouseSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const data = { ...parsed.data, nameKey: parsed.data.name.toLowerCase() };
@@ -83,7 +83,7 @@ function refresh(productId: string) {
 
 /** Sets the quantities and arrival date for one product in one warehouse. */
 export async function setStock(_: StockState, form: FormData): Promise<StockState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "stock");
   const parsed = stockSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
@@ -145,7 +145,7 @@ const receiveSchema = z.object({
 
 /** Moves a quantity from on order to available. */
 export async function receiveStock(_: StockState, form: FormData): Promise<StockState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "stock");
   const parsed = receiveSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { productId, warehouseId, quantity, note } = parsed.data;

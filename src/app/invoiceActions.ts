@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { documentPdf } from "@/lib/documentPdf";
 import { documentName } from "@/lib/documents";
 import { emailReady, sendEmail } from "@/lib/email";
+import { can } from "@/lib/permissions";
 import { formatMoney } from "@/lib/money";
 import { money } from "@/lib/productInput";
 import { vendorInvoicePdf } from "@/lib/vendorInvoicePdf";
@@ -23,7 +24,7 @@ const read = (form: FormData, name: string) => String(form.get(name) ?? "").trim
 
 /** Deletes the dealer's own quote or invoice. An invoice's items go back into inventory. */
 export async function deleteDocument(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("DEALER");
+  const viewer = await requireCompanyType("DEALER", "invoice_delete");
   const dealerId = viewer.company.id;
   const id = read(form, "id");
   const kind = await db.$transaction(async (tx) => {
@@ -52,14 +53,15 @@ export async function emailInvoice(_: ActionState, form: FormData): Promise<Acti
 
   // The document is looked up as this company's own, whatever id was sent.
   const ref = read(form, "id");
+  if (!can(viewer, "invoices", "quotes")) redirect("/no-access");
   let file: { name: string; data: Uint8Array };
   if (viewer.company.type === "DEALER") {
     const doc = await getDocument(viewer, ref);
-    if (!doc) return { error: "Not found." };
+    if (!doc || !can(viewer, doc.kind === "QUOTE" ? "quotes" : "invoices")) return { error: "Not found." };
     const data = await documentPdf(doc, await getInvoiceSettings(viewer), await getOwnLogo(viewer));
     file = { name: `${documentName(doc).replace(" ", "-")}.pdf`, data };
   } else {
-    const order = await getVendorInvoice(viewer, ref);
+    const order = can(viewer, "invoices") ? await getVendorInvoice(viewer, ref) : null;
     if (!order?.salesOrder?.invoiceNumber) return { error: "Not found." };
     file = { name: `Invoice-${order.salesOrder.invoiceNumber.replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`, data: await vendorInvoicePdf(order) };
   }
@@ -124,7 +126,7 @@ const shipped = (tx: Prisma.TransactionClient, id: string, vendorId: string) =>
  * new billed amount. The vendor is never told which.
  */
 export async function editVendorInvoice(_: ActionState, form: FormData): Promise<ActionState> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoices");
   const vendorId = viewer.company.id;
   const id = read(form, "orderId");
 
@@ -208,7 +210,7 @@ export async function editVendorInvoice(_: ActionState, form: FormData): Promise
 
 /** Removes a vendor's invoice: the order is cancelled and its stock goes back. */
 export async function deleteVendorInvoice(form: FormData): Promise<void> {
-  const viewer = await requireCompanyType("VENDOR");
+  const viewer = await requireCompanyType("VENDOR", "invoice_delete");
   const vendorId = viewer.company.id;
   const id = read(form, "orderId");
   await db.$transaction(async (tx) => {

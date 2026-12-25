@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { getViewer, requireCompanyType } from "@/lib/dal";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { syncBillExpenses } from "@/lib/billBooks";
+import { nextInvoiceNumber } from "@/lib/invoiceNumber";
 import { businessDay, DEFAULT_TERMS_DAYS } from "@/lib/terms";
 import { optionalMoney } from "@/lib/productInput";
 import { estimateShipping } from "@/lib/shipping";
@@ -241,6 +242,8 @@ const shipSchema = z.object({
   orderId: z.string().min(1),
   carrier: z.string().trim().min(1, "Enter the carrier.").max(80),
   trackingNumber: z.string().trim().min(1, "Enter the tracking number.").max(100),
+  // Blank numbers the invoice automatically.
+  invoiceNumber: z.string().trim().max(40, "The invoice number is too long.").default(""),
 });
 
 /**
@@ -252,7 +255,7 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
   const vendorId = viewer.company.id;
   const parsed = shipSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { orderId: id, carrier, trackingNumber } = parsed.data;
+  const { orderId: id, carrier, trackingNumber, invoiceNumber: typed } = parsed.data;
   const freight = optionalMoney("Freight").safeParse(String(form.get("freight") ?? ""));
   if (!freight.success) return { error: freight.error.issues[0].message };
 
@@ -278,8 +281,17 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
         select: { termsDays: true },
       });
       const termsDays = link?.termsDays ?? DEFAULT_TERMS_DAYS;
+      const invoiceNumber = typed || (await nextInvoiceNumber(tx, vendorId));
+      if (await tx.salesOrder.count({ where: { vendorId, invoiceNumber } })) {
+        throw new Refused(`You already have an invoice ${invoiceNumber}.`);
+      }
+      await tx.salesOrder.update({
+        where: { id: order.salesOrder.id },
+        data: { invoiceNumber, invoiceDate: businessDay(), termsDays, dueDate: businessDay(termsDays) },
+      });
       const bill = await tx.bill.create({
         data: {
+          billNumber: invoiceNumber,
           billDate: businessDay(),
           vendorAmountCents: order.subtotalCents + freightCents,
           shippingCents: freightCents,
@@ -302,6 +314,40 @@ export async function shipOrder(_: OrderState, form: FormData): Promise<OrderSta
   } catch (err) {
     if (!(err instanceof Refused)) throw err;
     revalidatePath("/vendor", "layout");
+    return { error: err.message };
+  }
+  revalidatePath("/vendor", "layout");
+  revalidatePath("/dealer", "layout");
+  return {};
+}
+
+/** Changes the number on a shipped order's invoice. */
+export async function setInvoiceNumber(_: OrderState, form: FormData): Promise<OrderState> {
+  const viewer = await requireCompanyType("VENDOR");
+  const vendorId = viewer.company.id;
+  const id = String(form.get("orderId") ?? "");
+  const invoiceNumber = String(form.get("invoiceNumber") ?? "").trim();
+  if (!invoiceNumber || invoiceNumber.length > 40) return { error: "Enter an invoice number of up to 40 characters." };
+
+  try {
+    await db.$transaction(async (tx) => {
+      const sale = await tx.salesOrder.findFirst({ where: { purchaseOrderId: id, vendorId, invoiceNumber: { not: null } } });
+      if (!sale) throw new Refused("Invoice not found.");
+      if (await tx.salesOrder.count({ where: { vendorId, invoiceNumber, id: { not: sale.id } } })) {
+        throw new Refused(`You already have an invoice ${invoiceNumber}.`);
+      }
+      await tx.salesOrder.update({ where: { id: sale.id }, data: { invoiceNumber } });
+      // The dealer's bill follows, unless the dealer typed a number of their own.
+      const bill = await tx.bill.findFirst({
+        where: { purchaseOrderId: id, vendorId, billNumber: sale.invoiceNumber! },
+        include: { vendor: { select: { name: true } } },
+      });
+      if (!bill) return;
+      const { vendor, ...current } = bill;
+      await syncBillExpenses(tx, await tx.bill.update({ where: { id: current.id }, data: { billNumber: invoiceNumber } }), vendor.name);
+    });
+  } catch (err) {
+    if (!(err instanceof Refused)) throw err;
     return { error: err.message };
   }
   revalidatePath("/vendor", "layout");

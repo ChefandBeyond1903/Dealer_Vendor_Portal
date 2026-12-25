@@ -329,8 +329,14 @@ model SalesOrder {
   purchaseOrderId String        @unique
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   createdAt       DateTime      @default(now())
+  // The vendor's invoice, made when the order ships.
+  invoiceNumber   String?
+  invoiceDate     String        @default("")
+  termsDays       Int           @default(0)
+  dueDate         String        @default("")
 
   @@unique([vendorId, number])
+  @@unique([vendorId, invoiceNumber])
 }
 
 enum BillStatus {

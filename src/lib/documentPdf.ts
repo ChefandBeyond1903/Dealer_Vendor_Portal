@@ -9,6 +9,8 @@ import { termsLabel } from "@/lib/terms";
 type Doc = {
   kind: "QUOTE" | "INVOICE";
   number: number;
+  /** Printed instead of the usual name, for a vendor's own numbering. */
+  label?: string;
   createdAt: Date;
   invoiceDate: string;
   dueDate: string;
@@ -89,7 +91,8 @@ export async function documentPdf(doc: Doc, seller: Seller, logo: { mime: string
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  pdf.setTitle(documentName(doc));
+  const name = doc.label ?? documentName(doc);
+  pdf.setTitle(name);
   let image: PDFImage | null = null;
   if (logo) {
     // Checked at upload; if it still fails, the document prints without it.
@@ -134,7 +137,7 @@ export async function documentPdf(doc: Doc, seller: Seller, logo: { mime: string
     y = H - 44;
     if (first) return;
     page.drawRectangle({ x: 0, y: H - 10, width: W, height: 10, color: GREEN });
-    text(`${documentName(doc)} (continued)`, M, 10, bold, GRAY);
+    text(`${name} (continued)`, M, 10, bold, GRAY);
     y -= 26;
   };
   const ensure = (needed: number) => {
@@ -197,7 +200,7 @@ export async function documentPdf(doc: Doc, seller: Seller, logo: { mime: string
   const date = doc.invoiceDate
     ? calendarDay(doc.invoiceDate)
     : doc.createdAt.toLocaleDateString("en-US", { timeZone: "America/Chicago" });
-  band(partyTop + 12, 28, documentName(doc).toUpperCase());
+  band(partyTop + 12, 28, name.toUpperCase());
   if (isQuote) {
     const from = doc.invoiceDate ? Date.parse(doc.invoiceDate) : doc.createdAt.getTime();
     band(partyTop - 20, 24, "", [

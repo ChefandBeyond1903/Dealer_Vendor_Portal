@@ -175,6 +175,10 @@ export function BillModal({ bill, today }: { bill: BillData; today: string }) {
         <Link href={`/dealer/orders/${bill.poId}`} className="text-indigo-600 hover:underline">
           PO {bill.poNumber}
         </Link>
+        {" · "}
+        <a href={`/api/orders/${bill.poId}/invoice`} className="text-indigo-600 hover:underline">
+          Vendor&apos;s invoice
+        </a>
         {bill.amountCents !== bill.vendorAmountCents && ` · the vendor billed ${formatMoney(bill.vendorAmountCents)}`}
       </p>
       <form action={action} onSubmit={keep(action)} className="space-y-3 text-sm">

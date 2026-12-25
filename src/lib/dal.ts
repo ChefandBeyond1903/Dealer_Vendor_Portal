@@ -235,7 +235,7 @@ const orderInclude = {
   // Company names only — never the other side's people.
   vendor: { select: { name: true } },
   dealer: { select: { name: true } },
-  salesOrder: { select: { number: true } },
+  salesOrder: { select: { number: true, invoiceNumber: true } },
 } as const;
 
 /** Dealer side: the viewer's bills, unpaid first, soonest due first. */
@@ -311,6 +311,41 @@ export function getSalesOrder(viewer: Viewer, id: string) {
   return db.salesOrder.findFirst({
     where: { id, vendorId: viewer.company.id },
     include: vendorOrder,
+  });
+}
+
+/** Vendor side: the invoices for shipped orders, newest first. */
+export function listVendorInvoices(viewer: Viewer) {
+  return db.salesOrder.findMany({
+    where: { vendorId: viewer.company.id, invoiceNumber: { not: null } },
+    include: {
+      purchaseOrder: { select: { number: true, subtotalCents: true, freightCents: true, dealer: { select: { name: true } } } },
+    },
+    orderBy: [{ invoiceDate: "desc" }, { number: "desc" }],
+    take: LIST_LIMIT,
+  });
+}
+
+/** A shipped order as an invoice, for the vendor who shipped it or the dealer who ordered. */
+export function getVendorInvoice(viewer: Viewer, orderId: string) {
+  return db.purchaseOrder.findFirst({
+    where: {
+      id: orderId,
+      status: "SHIPPED",
+      ...(viewer.company.type === "VENDOR" ? { vendorId: viewer.company.id } : { dealerId: viewer.company.id }),
+    },
+    omit: { memo: true },
+    include: {
+      lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } },
+      salesOrder: true,
+      dealer: { select: { name: true, address: true, city: true, state: true, zip: true, phone: true, email: true } },
+      vendor: {
+        select: {
+          name: true, address: true, city: true, state: true, zip: true, phone: true, email: true, website: true,
+          invoiceFinePrint: true, quoteFinePrint: true, quoteTerms: true, logo: true,
+        },
+      },
+    },
   });
 }
 

@@ -34,6 +34,7 @@ type Order = {
   carrier: string | null;
   trackingNumber: string | null;
   receivedAt: Date | null;
+  salesOrder?: { invoiceNumber: string | null } | null;
   lines: { id: string; modelNumber: string; description: string; quantity: number; unitCostCents: number; customerProject?: string }[];
 };
 
@@ -70,6 +71,14 @@ export function OrderDetails({ order: o }: { order: Order }) {
       {o.trackingNumber && (
         <p className="break-words">
           {o.carrier} · Tracking {o.trackingNumber}
+        </p>
+      )}
+      {o.salesOrder?.invoiceNumber && (
+        <p>
+          Invoice {o.salesOrder.invoiceNumber} ·{" "}
+          <a href={`/api/orders/${o.id}/invoice`} className="text-indigo-600 underline">
+            Download invoice
+          </a>
         </p>
       )}
       {o.receivedAt && <p className="text-green-700">Received into dealer inventory {when.format(o.receivedAt)}</p>}

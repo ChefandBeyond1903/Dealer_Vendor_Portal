@@ -33,7 +33,13 @@ const DEALER: Group[] = [
 ];
 
 const VENDOR: Group[] = [
-  { label: "Sales", items: [{ href: "/vendor/orders", label: "Sales Orders" }] },
+  {
+    label: "Sales",
+    items: [
+      { href: "/vendor/orders", label: "Sales Orders" },
+      { href: "/vendor/invoices", label: "Invoices" },
+    ],
+  },
   {
     label: "Customers",
     items: [

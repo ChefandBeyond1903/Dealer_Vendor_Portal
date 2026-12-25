@@ -142,3 +142,8 @@ private data must filter on it. `npm run build && npm test` checks this.
 - Below the list: operating expenses by category, recurring expenses (posted 5 days before they are due, when the page is opened) and rebates received.
 - All of it is private to the dealer.
 
+## Vendor invoices
+
+- Shipping a sales order makes the invoice. It is numbered automatically (INV-1001, then one after the last), or type your own on Save and Ship, and change it later on the sales order.
+- Vendors find them under **Sales > Invoices**. The dealer downloads the same PDF from the purchase order or the bill, and the bill carries the invoice number.
+

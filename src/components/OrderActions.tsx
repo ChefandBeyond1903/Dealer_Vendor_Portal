@@ -45,6 +45,7 @@ export function ShipForm({ orderId, needsFreight }: { orderId: string; needsFrei
   const [carrier, setCarrier] = useState("");
   const [tracking, setTracking] = useState("");
   const [freight, setFreight] = useState("");
+  const [invoice, setInvoice] = useState("");
   return (
     <form
       action={action}
@@ -68,6 +69,10 @@ export function ShipForm({ orderId, needsFreight }: { orderId: string; needsFrei
           <input name="freight" required inputMode="decimal" value={freight} onChange={(e) => setFreight(e.target.value)} className={field} />
         </label>
       )}
+      <label className="w-44">
+        Invoice #
+        <input name="invoiceNumber" maxLength={40} placeholder="Automatic" value={invoice} onChange={(e) => setInvoice(e.target.value)} className={field} />
+      </label>
       <button disabled={pending} className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white disabled:opacity-50">
         Save and Ship
       </button>

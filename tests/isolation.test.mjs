@@ -623,6 +623,26 @@ try {
   const [southBill] = await billsFor(unpriced.id);
   check([southBill.amountCents, southBill.termsDays, southBill.dueDate], [96150, 30, today(30)], "freight is billed, and terms default to Net 30");
 
+  // The vendor's invoice.
+  const saleOf = (o) => db.salesOrder.findUnique({ where: { purchaseOrderId: o.id } });
+  const firstNumber = (await saleOf(order)).invoiceNumber;
+  const nextNumber = `INV-${Number(firstNumber.slice(4)) + 1}`;
+  check([/^INV-\d{4}$/.test(firstNumber), (await billsFor(order.id))[0].billNumber], [true, firstNumber], "shipping numbers an invoice, and the dealer's bill carries it");
+  check([(await saleOf(unpriced)).invoiceNumber, (await saleOf(cancelled)).invoiceNumber], [nextNumber, null], "numbers run in order; a cancelled order has none");
+  check((await text("/vendor/invoices", vendor)).includes(firstNumber), true, "the vendor sees it under Invoices");
+  check((await text("/vendor/invoices", rival)).includes(firstNumber), false, "another vendor doesn't");
+  const invoiceOf = (who) => get(`/api/orders/${order.id}/invoice`, who.cookie);
+  check([(await invoiceOf(vendor)).status, (await invoiceOf(north)).status, (await invoiceOf(south)).status, (await invoiceOf(rival)).status], [200, 200, 404, 404], "only the two parties can download it");
+  check(pdfText(Buffer.from(await (await invoiceOf(north)).arrayBuffer())).includes(firstNumber), true, "the number is printed on it");
+  const salePath = `/vendor/orders/${(await saleOf(order)).id}`;
+  const numberForm = formsIn(await (await get(salePath, vendor.cookie)).text()).find((x) => x.includes('name="invoiceNumber"'));
+  await post(salePath, rival.cookie, numberForm, { invoiceNumber: "HACK-1" });
+  await post(salePath, vendor.cookie, numberForm, { invoiceNumber: nextNumber });
+  check((await saleOf(order)).invoiceNumber, firstNumber, "no one else can change it, and numbers can't repeat");
+  await post(salePath, vendor.cookie, numberForm, { invoiceNumber: "A-500" });
+  check([(await saleOf(order)).invoiceNumber, (await billsFor(order.id))[0].billNumber], ["A-500", "A-500"], "the vendor edits the number");
+  await post(salePath, vendor.cookie, numberForm, { invoiceNumber: firstNumber });
+
   const northBills = await text("/dealer/bills", north);
   check([northBills.includes("$1,021.50"), northBills.includes("Open"), northBills.includes("$961.50")], [true, true, false], "a dealer sees only their own bills");
   check((await get("/dealer/bills", vendor.cookie)).headers.get("location"), "/vendor", "a vendor can't open the Bills page");

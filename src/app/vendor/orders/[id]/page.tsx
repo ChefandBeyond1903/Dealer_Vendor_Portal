@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { InvoiceNumberForm } from "@/components/InvoiceNumberForm";
 import { CancelOrderButton, ShipForm } from "@/components/OrderActions";
 import { OrderDetails } from "@/components/OrderDetails";
 import { Portal } from "@/components/Portal";
@@ -19,7 +20,11 @@ export default async function SalesOrderPage({ params }: { params: Promise<{ id:
         <h2 className="font-semibold">
           SO {order.number} from {po.dealer.name} <span className="font-normal text-zinc-500">(their PO {po.number})</span>
         </h2>
-        <OrderDetails order={po} />
+        {/* The invoice has its own box below. */}
+        <OrderDetails order={{ ...po, salesOrder: null }} />
+        {po.salesOrder?.invoiceNumber && (
+          <InvoiceNumberForm key={po.salesOrder.invoiceNumber} orderId={po.id} number={po.salesOrder.invoiceNumber} />
+        )}
         {po.status === "SENT" && (
           <>
             <ShipForm orderId={po.id} needsFreight={po.freightCents === null} />

@@ -273,7 +273,7 @@ export function getPurchaseOrder(viewer: Viewer, id: string) {
 /** What a vendor reads of a dealer's order: never the dealer's memo or customers. */
 const vendorOrder = {
   purchaseOrder: {
-    omit: { memo: true },
+    omit: { memo: true, documentId: true },
     include: { ...orderInclude, lines: { omit: { customerProject: true }, orderBy: { modelNumber: "asc" } } },
   },
 } as const;
@@ -346,6 +346,43 @@ export function getVendorInvoice(viewer: Viewer, orderId: string) {
         },
       },
     },
+  });
+}
+
+/** Dealer side: an invoice's items by the vendor that sells them, and the orders already made for it. */
+export async function getInvoiceOrders(viewer: Viewer, documentId: string, models: string[]) {
+  const dealerId = viewer.company.id;
+  const [products, orders] = await Promise.all([
+    db.product.findMany({
+      where: {
+        active: true,
+        modelKey: { in: models.map((m) => m.toLowerCase()) },
+        vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } },
+      },
+      select: { modelKey: true, vendor: { select: { id: true, name: true } } },
+      orderBy: { vendor: { nameKey: "asc" } },
+    }),
+    db.purchaseOrder.findMany({
+      where: { dealerId, documentId },
+      select: { id: true, number: true, status: true, vendorId: true, vendor: { select: { name: true } } },
+      orderBy: { number: "asc" },
+    }),
+  ]);
+  return { products, orders };
+}
+
+/** What this company has emailed about one document or order. */
+export function listEmails(viewer: Viewer, ref: string) {
+  return db.emailLog.findMany({ where: { companyId: viewer.company.id, ref }, orderBy: { createdAt: "desc" }, take: 20 });
+}
+
+/** Vendor side: what can be added to an invoice. */
+export function listOwnChoices(viewer: Viewer) {
+  return db.product.findMany({
+    where: { vendorId: viewer.company.id, active: true },
+    select: { id: true, modelNumber: true, description: true, listPriceCents: true },
+    orderBy: { modelKey: "asc" },
+    take: LIST_LIMIT,
   });
 }
 

@@ -926,6 +926,79 @@ try {
   await db.user.delete({ where: { email: `new${stamp}@example.com` } });
   await db.company.delete({ where: { nameKey: `test co ${stamp}` } });
 
+  // ---- Edit, add items, delete, receipt, email and purchase orders on invoices ----
+  {
+    const mine = await db.dealerItem.upsert({
+      where: { dealerId_modelKey: { dealerId: north.id, modelKey: "edit-1" } },
+      update: { quantity: 10 },
+      create: { dealerId: north.id, modelNumber: "EDIT-1", modelKey: "edit-1", description: "Edit item", quantity: 10, priceCents: 1000 },
+    });
+    const left = async () => (await db.dealerItem.findUnique({ where: { id: mine.id } })).quantity;
+    const customer = await db.customer.findFirst({ where: { dealerId: north.id } });
+    const made = await db.document.create({
+      data: {
+        dealerId: north.id, kind: "INVOICE", number: 9001, customerId: customer.id, customerName: customer.name,
+        invoiceDate: today(0), dueDate: today(0), subtotalCents: 2000, totalCents: 2000,
+        lines: { create: { position: 0, modelNumber: "EDIT-1", description: "Edit item", quantity: 2, unitPriceCents: 1000, fromInventory: true } },
+      },
+      include: { lines: true },
+    });
+    const viewPath = `/dealer/invoices/${made.id}`;
+    const page = await text(viewPath, north);
+    check(["Add items", "Edit", "Print receipt", "Email", "Delete", "Purchase orders"].filter((s) => !page.includes(s)), [], "an invoice offers every action");
+    const statuses = async (who) => Promise.all(["", "/edit", "/receipt"].map(async (s) => (await get(viewPath + s, who.cookie)).status));
+    check([await statuses(north), await statuses(south)], [[200, 200, 200], [404, 404, 404]], "only its dealer can open, edit or print it");
+    const editPath = `${viewPath}/edit`;
+    const editForm = formsIn(await (await get(editPath, north.cookie)).text()).find((x) => x.includes('name="mode"'));
+    const fields = { customerId: customer.id, invoiceDate: today(0), terms: "0", line_0_ref: `line:${made.lines[0].id}`, line_0_qty: "5", line_0_price: "10.00", line_0_mode: "$" };
+    await post(editPath, south.cookie, editForm, fields);
+    check(await left(), 10, "another dealer can't edit it");
+    await post(editPath, north.cookie, editForm, { ...fields, line_0_qty: "99" });
+    check(await left(), 10, "an edit can't take more than the inventory holds");
+    await post(editPath, north.cookie, editForm, fields);
+    const after = await db.document.findUnique({ where: { id: made.id }, include: { lines: true } });
+    check([await left(), after.number, after.totalCents, after.lines[0].quantity], [7, 9001, 5000, 5], "editing changes the items, total and inventory");
+
+    const removeForm = formsIn(await (await get(viewPath, north.cookie)).text()).find((x) => x.includes(`value="${made.id}"`) && x.includes("Delete"));
+    await post(viewPath, south.cookie, removeForm, {});
+    check([await left(), !!(await db.document.findUnique({ where: { id: made.id } }))], [7, true], "another dealer can't delete it");
+    await post(viewPath, north.cookie, removeForm, {});
+    check([await left(), await db.document.count({ where: { id: made.id } })], [12, 0], "deleting returns the items to inventory");
+
+    const sale = await db.salesOrder.findFirst({ where: { invoiceNumber: { not: null }, vendorId: vendor.id }, include: { purchaseOrder: { include: { lines: true, bill: true } } } });
+    const po = sale.purchaseOrder;
+    const vPath = `/vendor/invoices/${po.id}`;
+    const vStatuses = async (who) => Promise.all(["", "/edit", "/receipt"].map(async (s) => (await get(vPath + s, who.cookie)).status));
+    check([await vStatuses(vendor), await vStatuses(rival)], [[200, 200, 200], [404, 404, 404]], "only its vendor can open, edit or print a vendor invoice");
+    const line = po.lines[0];
+    const stockOf = async () => (await db.stock.findUnique({ where: { productId_warehouseId: { productId: line.productId, warehouseId: po.warehouseId } } })).available;
+    await db.stock.update({ where: { productId_warehouseId: { productId: line.productId, warehouseId: po.warehouseId } }, data: { available: 5 } });
+    const vEdit = `${vPath}/edit`;
+    const vForm = formsIn(await (await get(vEdit, vendor.cookie)).text()).find((x) => x.includes('name="shipping"'));
+    const changes = { [`line_${line.id}_qty`]: String(line.quantity + 1), [`line_${line.id}_price`]: "10.00", shipping: "5" };
+    await post(vEdit, rival.cookie, vForm, changes);
+    check(await stockOf(), 5, "another vendor can't edit it");
+    await post(vEdit, vendor.cookie, vForm, changes);
+    const changed = await db.purchaseOrder.findUnique({ where: { id: po.id }, include: { lines: true, bill: true } });
+    const expected = changed.lines.reduce((sum, l) => sum + l.quantity * l.unitCostCents, 0) + 500;
+    check(
+      [await stockOf(), changed.subtotalCents + changed.freightCents, changed.bill?.vendorAmountCents ?? expected],
+      [4, expected, expected],
+      "a vendor's edit moves stock and updates what the dealer was billed",
+    );
+    line.quantity += 1;
+    const vRemove = formsIn(await (await get(vPath, vendor.cookie)).text()).find((x) => x.includes(`value="${po.id}"`) && x.includes(">Delete<"));
+    await post(vPath, rival.cookie, vRemove, {});
+    check((await db.purchaseOrder.findUnique({ where: { id: po.id } })).status, "SHIPPED", "another vendor can't delete it");
+    const before = await stockOf();
+    await post(vPath, vendor.cookie, vRemove, {});
+    check(
+      [(await db.purchaseOrder.findUnique({ where: { id: po.id } })).status, await stockOf(), (await db.salesOrder.findUnique({ where: { id: sale.id } })).invoiceNumber],
+      ["CANCELLED", before + line.quantity, null],
+      "a vendor deleting an invoice cancels the order and returns the stock",
+    );
+  }
+
   console.log(`\n${checks} checks passed`);
 } finally {
   server.kill();

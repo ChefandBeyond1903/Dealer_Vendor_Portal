@@ -46,7 +46,10 @@ export function OrderBuilder({
   shipping,
   buyer,
   initial,
+  documentId,
 }: {
+  /** The invoice being ordered for. */
+  documentId?: string;
   id: string;
   vendorId: string;
   vendorName: string;
@@ -144,6 +147,7 @@ export function OrderBuilder({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="vendorId" value={vendorId} />
+      {documentId && <input type="hidden" name="documentId" value={documentId} />}
       <input type="hidden" name="expectedTotal" value={total} />
 
       <section className="card p-4">

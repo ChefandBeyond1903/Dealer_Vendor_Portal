@@ -6,6 +6,7 @@ import { Prisma, type DocumentKind } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCompanyType } from "@/lib/dal";
+import { putBack } from "@/lib/inventoryBack";
 import { money } from "@/lib/productInput";
 import { documentPath, documentTotals, PAYMENT_METHODS } from "@/lib/documents";
 import { businessDay, TERMS_DAYS } from "@/lib/terms";
@@ -134,16 +135,19 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
   }
   if (!wanted.length) return { error: "Add at least one product." };
   const invoiceDate = d.invoiceDate || businessDay();
-  const paid = d.kind === "INVOICE" ? d.received : 0;
+  // "Edit" sends the same form for a document that already exists.
+  const editing = form.get("mode") === "edit";
+  const paid = d.kind === "INVOICE" && !editing ? d.received : 0;
   if (paid && !PAYMENT_METHODS.includes(d.method)) return { error: "Choose how the payment was made." };
 
   try {
     await db.$transaction(async (tx) => {
-      const existing = await tx.document.findUnique({ where: { id: d.id }, select: { dealerId: true } });
-      if (existing) {
-        if (existing.dealerId !== dealerId) throw new Refused("Not found.");
-        return;
-      }
+      const existing = await tx.document.findUnique({ where: { id: d.id }, include: { lines: true } });
+      if (existing && existing.dealerId !== dealerId) throw new Refused("Not found.");
+      if (editing && existing?.kind !== d.kind) throw new Refused("Not found.");
+      if (!editing && existing) return;
+      // Old items go back first, so the new quantities are checked against all of them.
+      if (editing) await putBack(tx, dealerId, existing!.lines);
       let customer;
       if (d.customerId) {
         customer = await tx.customer.findFirst({ where: { id: d.customerId, dealerId } });
@@ -158,8 +162,11 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
       const lines = [];
       for (const [position, w] of wanted.entries()) {
         const [source, id] = w.ref.split(":");
+        // A line already on the document keeps its product, even one since removed.
         const product =
-          source === "own"
+          source === "line"
+            ? existing?.lines.find((l) => l.id === id)
+            : source === "own"
             ? await tx.dealerItem.findFirst({ where: { id, dealerId } })
             : await tx.product.findFirst({
                 where: { id, active: true, vendor: { status: "APPROVED", dealerLinks: { some: { dealerId, status: "APPROVED" } } } },
@@ -179,12 +186,7 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
       if (paid > totals.totalCents) throw new Refused("The amount received is more than the total.");
       const taken = d.kind === "INVOICE" ? await takeFromInventory(tx, dealerId, lines) : [];
 
-      await tx.document.create({
-        data: {
-          id: d.id,
-          dealerId,
-          kind: d.kind,
-          number: await nextNumber(tx, dealerId, d.kind),
+      const data = {
           customerId: customer.id,
           customerName: customer.name,
           customerCompany: customer.company,
@@ -200,9 +202,23 @@ export async function createDocument(_: SalesState, form: FormData): Promise<Sal
           shippingCents: d.shipping,
           ccFeeBps: d.ccFee,
           ...totals,
+      };
+      const newLines = { create: lines.map((l, i) => ({ ...l, fromInventory: taken[i] ?? false })) };
+      if (editing) {
+        await tx.documentLine.deleteMany({ where: { documentId: d.id } });
+        await tx.document.update({ where: { id: d.id }, data: { ...data, lines: newLines } });
+        return;
+      }
+      await tx.document.create({
+        data: {
+          ...data,
+          id: d.id,
+          dealerId,
+          kind: d.kind,
+          number: await nextNumber(tx, dealerId, d.kind),
           amountPaidCents: paid,
           payments: paid ? { create: { amountCents: paid, method: d.method, paidOn: invoiceDate } } : undefined,
-          lines: { create: lines.map((l, i) => ({ ...l, fromInventory: taken[i] ?? false })) },
+          lines: newLines,
         },
       });
     });

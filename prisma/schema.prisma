@@ -22,6 +22,7 @@ enum CompanyStatus {
 }
 
 model Company {
+  emails       EmailLog[]
   expenses     Expense[]
   recurring    RecurringExpense[]
   rebates      VendorRebate[]
@@ -300,6 +301,9 @@ model PurchaseOrder {
   // Set once, when the dealer takes the items into their inventory.
   receivedAt     DateTime?
   bill           Bill?
+  // The dealer's invoice this was ordered for.
+  documentId     String?
+  document       Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
 
   @@unique([dealerId, number])
 }
@@ -443,6 +447,7 @@ model Document {
   convertedFrom   Document?      @relation("conversion", fields: [convertedFromId], references: [id], onDelete: SetNull)
   invoice         Document?      @relation("conversion")
   lines           DocumentLine[]
+  purchaseOrders  PurchaseOrder[]
 
   @@unique([dealerId, kind, number])
 }
@@ -544,6 +549,21 @@ model VendorRebate {
   receivedDate String
   memo         String   @default("")
   createdAt    DateTime @default(now())
+}
+
+// Invoices and quotes a company has emailed.
+model EmailLog {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // The document or order that was sent.
+  ref       String
+  toEmail   String
+  sent      Boolean
+  sentBy    String
+  createdAt DateTime @default(now())
+
+  @@index([companyId, ref])
 }
 
 model User {

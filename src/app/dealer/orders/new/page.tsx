@@ -3,14 +3,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { OrderBuilder } from "@/components/OrderBuilder";
 import { Portal } from "@/components/Portal";
-import { getOrderForm, requireCompanyType } from "@/lib/dal";
+import { getDocument, getOrderForm, requireCompanyType } from "@/lib/dal";
 import { orderBuyer } from "@/lib/orderBuyer";
 
-export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ vendor?: string; warehouse?: string }> }) {
+export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ vendor?: string; warehouse?: string; invoice?: string }> }) {
   const viewer = await requireCompanyType("DEALER");
-  const { vendor, warehouse } = await searchParams;
+  const { vendor, warehouse, invoice } = await searchParams;
   const form = typeof vendor === "string" ? await getOrderForm(viewer, vendor) : null;
   if (!form) notFound();
+  // Coming from an invoice, its items from this vendor are filled in.
+  const source = typeof invoice === "string" ? await getDocument(viewer, invoice) : null;
+  const lines = (source?.lines ?? []).flatMap((l) => {
+    const product = form.products.find((p) => p.modelNumber.toLowerCase() === l.modelNumber.toLowerCase());
+    return product ? [{ productId: product.id, quantity: l.quantity, project: source!.customerCompany || source!.customerName }] : [];
+  });
   return (
     <Portal viewer={viewer} title="Dealer portal" hidePeople>
       <Link href="/dealer/orders" className="text-sm text-indigo-600 underline">
@@ -24,7 +30,8 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
           id={randomUUID()}
           {...form}
           buyer={await orderBuyer(viewer)}
-          initial={{ warehouseId: form.warehouses.find((w) => w.id === warehouse)?.id ?? "", note: "", lines: [] }}
+          initial={{ warehouseId: form.warehouses.find((w) => w.id === warehouse)?.id ?? "", note: "", lines }}
+          documentId={source?.id}
         />
       )}
     </Portal>

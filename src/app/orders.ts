@@ -97,7 +97,13 @@ export async function placeOrder(_: OrderState, form: FormData): Promise<OrderSt
         throw new Refused("Prices or freight changed since you opened this page. Check the new total and send again.");
       }
 
+      // Only one of this dealer's own documents can be linked.
+      const forDocument = String(form.get("documentId") ?? "");
+      const linked = forDocument
+        ? await tx.document.findFirst({ where: { id: forDocument, dealerId }, select: { id: true } })
+        : null;
       const data = {
+        ...(linked ? { documentId: linked.id } : {}),
         warehouseId: warehouse.id, note: d.note, shipTo: d.shipTo, shipVia: d.shipVia, memo: d.memo,
         createdBy: viewer.name, subtotalCents, freightCents,
       };

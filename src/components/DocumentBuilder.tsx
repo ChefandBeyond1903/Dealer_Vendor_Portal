@@ -68,7 +68,23 @@ function VendorStock({ stock }: { stock: Choice["vendorStock"] }) {
   );
 }
 
+/** A saved document, being changed. */
+export type Editing = {
+  customerId: string;
+  shipAddress: string;
+  date: string;
+  terms: number;
+  shipping: string;
+  ccFee: string;
+  tax: string;
+  note: string;
+  lines: { choice: Choice; qty: number; price: string; discount: string }[];
+  /** Opened with "Add items". */
+  adding: boolean;
+};
+
 export function DocumentBuilder({
+  editing,
   id,
   kind,
   customers,
@@ -76,6 +92,7 @@ export function DocumentBuilder({
   today,
   defaultTax,
 }: {
+  editing?: Editing;
   id: string;
   kind: "QUOTE" | "INVOICE";
   customers: Customer[];
@@ -84,20 +101,27 @@ export function DocumentBuilder({
   defaultTax: string;
 }) {
   const [state, action, pending] = useActionState<SalesState, FormData>(createDocument, {});
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(editing?.customerId ?? "");
   const [cust, setCust] = useState({ name: "", company: "", email: "", phone: "", address: "" });
-  const [shipDifferent, setShipDifferent] = useState(false);
-  const [shipAddress, setShipAddress] = useState("");
-  const [date, setDate] = useState(today);
-  const [terms, setTerms] = useState("0");
-  const [lines, setLines] = useState<Line[]>([blank(1), blank(2), blank(3)]);
+  const [shipDifferent, setShipDifferent] = useState(!!editing?.shipAddress);
+  const [shipAddress, setShipAddress] = useState(editing?.shipAddress ?? "");
+  const [date, setDate] = useState(editing?.date ?? today);
+  const [terms, setTerms] = useState(String(editing?.terms ?? 0));
+  const [lines, setLines] = useState<Line[]>(() => {
+    if (!editing) return [blank(1), blank(2), blank(3)];
+    const saved: Line[] = editing.lines.map((l, i) => ({
+      key: i + 1, choice: l.choice, model: l.choice.modelNumber, description: l.choice.description,
+      qty: String(l.qty), price: l.price, discount: l.discount, mode: "$",
+    }));
+    return editing.adding ? [...saved, blank(saved.length + 1), blank(saved.length + 2)] : saved;
+  });
   const [searching, setSearching] = useState<{ key: number; field: "model" | "description" } | null>(null);
-  const [shipping, setShipping] = useState("");
-  const [ccFee, setCcFee] = useState("");
-  const [tax, setTax] = useState(defaultTax);
+  const [shipping, setShipping] = useState(editing?.shipping ?? "");
+  const [ccFee, setCcFee] = useState(editing?.ccFee ?? "");
+  const [tax, setTax] = useState(editing?.tax ?? defaultTax);
   const [method, setMethod] = useState("Cash");
   const [received, setReceived] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(editing?.note ?? "");
 
   const change = (key: number, patch: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, c: Choice) => {
@@ -140,6 +164,7 @@ export function DocumentBuilder({
           if (first) pick(l.key, first);
         }}
         placeholder={field === "model" ? "Model #" : "Search products…"}
+        autoFocus={field === "model" && !!editing?.adding && l.key === editing.lines.length + 1}
         aria-label={field === "model" ? "Model number" : "Description"}
         className={input}
       />
@@ -185,6 +210,7 @@ export function DocumentBuilder({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="kind" value={kind} />
+      {editing && <input type="hidden" name="mode" value="edit" />}
 
       <section className={card}>
         <h3 className="font-semibold">Customer</h3>
@@ -374,7 +400,7 @@ export function DocumentBuilder({
         )}
       </section>
 
-      {kind === "INVOICE" && (
+      {kind === "INVOICE" && !editing && (
         <section className={card}>
           <h3 className="font-semibold">Payment</h3>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -411,7 +437,7 @@ export function DocumentBuilder({
 
       <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white p-3">
         <button disabled={pending || !chosen.length || unfinished} className={primary}>
-          {pending ? "Saving…" : kind === "QUOTE" ? "Save quote" : "Save invoice"}
+          {pending ? "Saving…" : editing ? "Save changes" : kind === "QUOTE" ? "Save quote" : "Save invoice"}
         </button>
         <span className="font-semibold">{totals && `Total ${formatMoney(totals.totalCents)}`}</span>
         {unfinished && <span className="text-amber-700">Pick a product from the list on each line you&apos;ve typed in.</span>}

@@ -1,15 +1,23 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeleteInvoiceButton, EmailModal } from "@/components/InvoiceActions";
 import { InvoiceNumberForm } from "@/components/InvoiceNumberForm";
 import { InvoiceCard, InvoiceView } from "@/components/InvoiceView";
 import { Portal } from "@/components/Portal";
-import { getVendorInvoice, requireCompanyType } from "@/lib/dal";
+import { getVendorInvoice, listEmails, requireCompanyType } from "@/lib/dal";
+import { emailReady } from "@/lib/email";
 import { formatMoney } from "@/lib/money";
 import { termsLabel } from "@/lib/terms";
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
-export default async function VendorInvoicePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function VendorInvoicePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ email?: string }>;
+}) {
   const viewer = await requireCompanyType("VENDOR");
   const order = await getVendorInvoice(viewer, (await params).id);
   const sale = order?.salesOrder;
@@ -17,6 +25,9 @@ export default async function VendorInvoicePage({ params }: { params: Promise<{ 
   const { dealer } = order;
   const address = [dealer.address, dealer.city, [dealer.state, dealer.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const freight = order.freightCents ?? 0;
+  const path = `/vendor/invoices/${order.id}`;
+  const emails = await listEmails(viewer, order.id);
+  const emailing = !!(await searchParams).email;
 
   return (
     <Portal viewer={viewer} title="Vendor portal" hidePeople>
@@ -54,6 +65,23 @@ export default async function VendorInvoicePage({ params }: { params: Promise<{ 
         totalCents={order.subtotalCents + freight}
         actions={
           <>
+            <Link href={`${path}/edit?add=1`} className="btn-secondary">
+              + Add items
+            </Link>
+            <Link href={`${path}/edit`} className="btn-ghost">
+              Edit
+            </Link>
+            <Link href={`${path}/receipt`} className="btn-secondary">
+              Print receipt
+            </Link>
+            <Link href={`${path}?email=1`} scroll={false} className="btn-secondary">
+              Email
+            </Link>
+            <DeleteInvoiceButton
+              id={order.id}
+              vendor
+              ask={`Delete invoice ${sale.invoiceNumber}? This can't be undone. The order is cancelled and its stock goes back to the warehouse.`}
+            />
             <a href={`/api/orders/${order.id}/invoice`} download className="btn-secondary">
               Download PDF
             </a>
@@ -66,7 +94,29 @@ export default async function VendorInvoicePage({ params }: { params: Promise<{ 
         <InvoiceCard title="Invoice number">
           <InvoiceNumberForm key={sale.invoiceNumber} orderId={order.id} number={sale.invoiceNumber} noDownload />
         </InvoiceCard>
+        {emails.length > 0 && (
+          <InvoiceCard title="Emails">
+            <ul className="space-y-0.5 text-xs text-zinc-600">
+              {emails.map((e) => (
+                <li key={e.id}>
+                  {e.sent ? "Sent" : "Failed to send"} to {e.toEmail} · {day.format(e.createdAt)} · by {e.sentBy}
+                </li>
+              ))}
+            </ul>
+          </InvoiceCard>
+        )}
       </InvoiceView>
+      {emailing && (
+        <EmailModal
+          id={order.id}
+          back={path}
+          ready={emailReady()}
+          to={dealer.email}
+          subject={`Invoice ${sale.invoiceNumber} from ${order.vendor.name}`}
+          message={`Hello ${dealer.name},\n\nInvoice ${sale.invoiceNumber} for ${formatMoney(order.subtotalCents + freight)} is attached.\n\nThank you,\n${order.vendor.name}`}
+          pdf={`/api/orders/${order.id}/invoice`}
+        />
+      )}
     </Portal>
   );
 }

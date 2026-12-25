@@ -147,3 +147,14 @@ private data must filter on it. `npm run build && npm test` checks this.
 - Shipping a sales order makes the invoice. It is numbered automatically (INV-1001, then one after the last), or type your own on Save and Ship, and change it later on the sales order.
 - Vendors find them under **Sales > Invoices**, and open one in the same full-width view the dealer has for quotes and invoices (the POS layout). The dealer downloads the same PDF from the purchase order or the bill, and the bill carries the invoice number.
 
+## Invoice actions
+
+- Dealer quotes and invoices: Edit, Add items, Print receipt, Email, Delete, Download PDF. Editing adjusts inventory; deleting returns the items and removes the payments.
+- Invoices list their vendors with **Create PO**, which fills in a purchase order, and show the orders already made.
+- Vendor invoices have the same buttons. Editing moves warehouse stock. Deleting cancels the order and returns the stock. The dealer's bill follows only while unpaid and unreceived; otherwise it just records the new billed amount.
+- Delivery signatures are not included.
+
+### Email
+
+Set `BREVO_API_KEY` and `EMAIL_FROM` (a sender verified in that Brevo account) in `.env` to send from the portal. Without them, Email offers the PDF and opens your mail app. Each company can send 50 a day.
+

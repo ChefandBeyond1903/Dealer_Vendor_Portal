@@ -165,6 +165,6 @@ Dealers and vendors share the POS's list: Create invoice, search, Open / Paid / 
 ## Users and permissions
 
 - Whoever signs a company up is its **Admin**. Admins add Admins, Managers and Sales people under **Settings > Users**.
-- Admins can do everything. For managers and sales people the admin ticks what each may do; a role only sets the starting ticks.
+- Admins can do everything. For managers and sales people the admin ticks what each may do; **What each role can do** on that page sets this for all managers and all sales people at once; one person can still be adjusted afterwards.
 - Checked on the server for every page, action and download. Turning a user off signs them out. Admins can't change their own access.
 

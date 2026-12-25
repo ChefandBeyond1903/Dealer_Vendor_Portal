@@ -1,8 +1,8 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { addUser, deleteUser, saveUser, type UserState } from "@/app/users";
-import { defaultPermissions, permissionsFor, ROLES, type Role } from "@/lib/permissions";
+import { addUser, deleteUser, saveRoles, saveUser, type UserState } from "@/app/users";
+import { permissionsFor, ROLES, type Permission, type Role } from "@/lib/permissions";
 
 type Kind = "VENDOR" | "DEALER" | "ADMIN";
 export type UserRow = { id: string; name: string; email: string; role: Role; permissions: string[]; active: boolean };
@@ -66,12 +66,77 @@ export function AddUserForm({ kind }: { kind: Kind }) {
   );
 }
 
-export function UserCard({ user, kind }: { user: UserRow; kind: Kind }) {
+export function RoleSettings({ kind, usual }: { kind: Kind; usual: Record<Role, Permission[]> }) {
+  const [state, action, pending] = useActionState<UserState, FormData>(saveRoles, {});
+  const [ticked, setTicked] = useState(
+    () => new Set([...usual.MANAGER.map((p) => `MANAGER_${p}`), ...usual.SALES.map((p) => `SALES_${p}`)]),
+  );
+  const box = (role: "MANAGER" | "SALES", key: string, label: string) => {
+    const name = `${role}_${key}`;
+    return (
+      <input
+        type="checkbox"
+        name={name}
+        aria-label={`${ROLES[role]}: ${label}`}
+        checked={ticked.has(name)}
+        onChange={(e) => {
+          const next = new Set(ticked);
+          if (e.target.checked) next.add(name);
+          else next.delete(name);
+          setTicked(next);
+        }}
+        className="size-4"
+      />
+    );
+  };
+  return (
+    <form action={action} onSubmit={keep(action)} className="card space-y-3 p-4 text-sm">
+      <div>
+        <h2 className="font-semibold">What each role can do</h2>
+        <p className="text-xs text-zinc-500">
+          Saving applies to everyone with that role, replacing changes made on one person. Admins can always do everything.
+        </p>
+      </div>
+      <table className="w-full max-w-2xl">
+        <thead className="text-left text-xs uppercase tracking-wide text-zinc-500">
+          <tr>
+            <th className="py-1.5">Can do</th>
+            <th className="w-24 py-1.5 text-center">Manager</th>
+            <th className="w-24 py-1.5 text-center">Sales person</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100">
+          {permissionsFor(kind).map(([key, label]) => (
+            <tr key={key}>
+              <td className="py-1.5">{label}</td>
+              <td className="text-center">{box("MANAGER", key, label)}</td>
+              <td className="text-center">{box("SALES", key, label)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note(state)}
+      <button disabled={pending} className="btn-primary">
+        Save roles
+      </button>
+    </form>
+  );
+}
+
+export function UserCard({ user, kind, usual }: { user: UserRow; kind: Kind; usual: Record<Role, Permission[]> }) {
   const [state, action, pending] = useActionState<UserState, FormData>(saveUser, {});
   const [role, setRole] = useState(user.role);
   const [allowed, setAllowed] = useState(() => new Set(user.permissions));
   const [active, setActive] = useState(user.active);
   const [password, setPassword] = useState("");
+  // Saving the role settings changes this person too: show the new ticks.
+  const saved = `${user.role} ${user.permissions.join()}`;
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    setRole(user.role);
+    setAllowed(new Set(user.permissions));
+  }
   return (
     <div className="card space-y-3 p-4 text-sm">
       <p className="break-words">
@@ -89,7 +154,7 @@ export function UserCard({ user, kind }: { user: UserRow; kind: Kind }) {
                 value={role}
                 onChange={(next) => {
                   setRole(next);
-                  setAllowed(new Set(defaultPermissions(next, kind)));
+                  setAllowed(new Set(usual[next]));
                 }}
               />
             </label>

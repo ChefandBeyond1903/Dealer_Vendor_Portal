@@ -1062,6 +1062,19 @@ try {
     const off = card.replace(/<input type="checkbox"[^>]*name="active"[^>]*>/, "");
     await post("/users", north.cookie, off, { role: "SALES" });
     check([await where("/dealer/bills"), (await signIn()).to], ["/login", null], "a turned-off user is signed out and can't sign in");
+    // Settings for a whole role.
+    await db.user.update({ where: { id: staff.id }, data: { active: true } });
+    const roles = formsIn(await (await get("/users", north.cookie)).text()).find((x) => x.includes('name="SALES_bills"'));
+    await post("/users", north.cookie, roles.replace(/<input type="checkbox"[^>]*>/g, ""), { MANAGER_bills: "on", SALES_inventory: "on" });
+    const saved = await db.company.findUnique({ where: { id: north.id } });
+    check([saved.managerPermissions, saved.salesPermissions, (await db.user.findUnique({ where: { id: staff.id } })).permissions], ["bills", "inventory", "inventory"], "role settings apply to everyone in the role");
+    const other = await db.company.findUnique({ where: { id: south.id } });
+    check([other.managerPermissions, other.salesPermissions], [null, null], "and only to that company");
+    const late = `late${stamp}@example.com`;
+    await post("/users", north.cookie, addForm, { name: "Lee Late", email: late, password: "Sales-pass-12345", role: "MANAGER" });
+    check((await db.user.findUnique({ where: { email: late } })).permissions, "bills", "new users start with their role's settings");
+    await db.user.deleteMany({ where: { email: late } });
+    await db.company.update({ where: { id: north.id }, data: { managerPermissions: null, salesPermissions: null } });
     await db.user.delete({ where: { id: staff.id } });
   }
 

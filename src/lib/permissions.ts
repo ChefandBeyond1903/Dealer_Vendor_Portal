@@ -49,6 +49,17 @@ export function defaultPermissions(role: Role, kind: Kind): Permission[] {
   return all.filter((p) => (kind === "DEALER" ? ["quotes", "invoices", "customers"] : ["sales_orders", "invoices"]).includes(p));
 }
 
+/** What each role may do in one company: the admin's choice, else the usual. */
+export function rolePermissions(kind: Kind, saved: { managerPermissions: string | null; salesPermissions: string | null }) {
+  const pick = (role: Role, list: string | null) =>
+    list === null ? defaultPermissions(role, kind) : permissionsFor(kind).map(([key]) => key).filter((key) => list.split(",").includes(key));
+  return {
+    ADMIN: defaultPermissions("ADMIN", kind),
+    MANAGER: pick("MANAGER", saved.managerPermissions),
+    SALES: pick("SALES", saved.salesPermissions),
+  } satisfies Record<Role, Permission[]>;
+}
+
 type Who = { role: string; permissions: string[] };
 
 export const can = (who: Who, ...any: Permission[]) => who.role === "ADMIN" || any.some((p) => who.permissions.includes(p));

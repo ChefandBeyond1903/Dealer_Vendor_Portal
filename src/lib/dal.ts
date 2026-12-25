@@ -4,7 +4,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { CompanyStatus, CompanyType } from "@prisma/client";
 import { db } from "@/lib/db";
-import { can, firstPage, type Permission } from "@/lib/permissions";
+import { can, firstPage, rolePermissions, type Permission } from "@/lib/permissions";
 import { effectiveDiscount, netCost } from "@/lib/pricing";
 import { sessionUserId } from "@/lib/session";
 
@@ -77,6 +77,14 @@ export async function requireAdmin(): Promise<Viewer> {
   if (!viewer) redirect((await getAccount()) ? "/pending" : "/login");
   if (viewer.role !== "ADMIN") redirect("/no-access");
   return viewer;
+}
+
+export async function getRolePermissions(viewer: Viewer) {
+  const saved = await db.company.findUniqueOrThrow({
+    where: { id: viewer.company.id },
+    select: { managerPermissions: true, salesPermissions: true },
+  });
+  return rolePermissions(viewer.company.type, saved);
 }
 
 export function listUsers(viewer: Viewer) {

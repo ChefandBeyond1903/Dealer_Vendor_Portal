@@ -3,10 +3,10 @@
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/dal";
+import { getRolePermissions, requireAdmin } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
-import { defaultPermissions, permissionsFor, ROLES, type Role } from "@/lib/permissions";
+import { permissionsFor, ROLES, type Role } from "@/lib/permissions";
 
 /* A company admin's own users. Every change is limited to the admin's company. */
 
@@ -33,7 +33,7 @@ export async function addUser(_: UserState, form: FormData): Promise<UserState> 
         email: email.data,
         companyId: viewer.company.id,
         role,
-        permissions: defaultPermissions(role, viewer.company.type).join(","),
+        permissions: (await getRolePermissions(viewer))[role].join(","),
         passwordHash: await hashPassword(secret.data),
       },
     });
@@ -75,6 +75,26 @@ export async function saveUser(_: UserState, form: FormData): Promise<UserState>
   if (!count) return { error: "User not found." };
   // Turning someone off, or changing their password, signs them out.
   if (!active || secret) await db.session.deleteMany({ where: { userId: id } });
+  revalidatePath("/users");
+  return { done: "Saved." };
+}
+
+/** What all managers and all sales people can do. Applies to those already added too. */
+export async function saveRoles(_: UserState, form: FormData): Promise<UserState> {
+  const viewer = await requireAdmin();
+  const ticked = (prefix: string) =>
+    permissionsFor(viewer.company.type)
+      .map(([key]) => key)
+      .filter((key) => form.has(`${prefix}_${key}`))
+      .join(",");
+  const managers = ticked("MANAGER");
+  const sales = ticked("SALES");
+  const companyId = viewer.company.id;
+  await db.$transaction([
+    db.company.update({ where: { id: companyId }, data: { managerPermissions: managers, salesPermissions: sales } }),
+    db.user.updateMany({ where: { companyId, role: "MANAGER" }, data: { permissions: managers } }),
+    db.user.updateMany({ where: { companyId, role: "SALES" }, data: { permissions: sales } }),
+  ]);
   revalidatePath("/users");
   return { done: "Saved." };
 }

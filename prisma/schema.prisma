@@ -22,6 +22,9 @@ enum CompanyStatus {
 }
 
 model Company {
+  // What managers and sales people may do here, comma-separated. Null = the usual.
+  managerPermissions String?
+  salesPermissions   String?
   emails       EmailLog[]
   expenses     Expense[]
   recurring    RecurringExpense[]
